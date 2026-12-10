@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Imagem para PDF grátis: PNG, JPG, WEBP, HEIC, TIFF | MrPDF</title>
+<meta name="description" content="Transforme PNG, JPG, WEBP, BMP, GIF, HEIC e TIFF em um único PDF. Escolha tamanho de página, orientação e margens. Grátis e no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/imagem-para-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Imagem para PDF</div>
+    <h1>Imagem para PDF</h1>
+    <p>PNG, JPG, WEBP, BMP, GIF, HEIC e TIFF. Arraste várias imagens, reordene e gere um único PDF.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout wide">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="image"></i></div>
+          <h3>Arraste imagens aqui</h3>
+          <p>PNG, JPG, JPEG, WEBP, BMP, GIF, HEIC, TIFF (pode escolher várias)</p>
+          <span class="btn btn-secondary">Escolher imagens</span>
+          <input type="file" accept="image/*,.heic,.heif,.tif,.tiff" multiple>
+        </div>
+        <div class="file-list" id="fileList"></div>
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="result-box hidden" id="resultBox">
+          <div class="r-ico"><i data-icon="checkCircle"></i></div>
+          <h3>PDF gerado com sucesso!</h3>
+          <p id="resultDesc"></p>
+          <div class="result-actions">
+            <button class="btn btn-primary btn-lg" id="downloadBtn">Baixar PDF</button>
+            <button class="btn btn-secondary" id="resetBtn">Começar de novo</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <h2>Opções do PDF</h2>
+        <div class="field">
+          <label>Tamanho da página</label>
+          <select id="pageSize">
+            <option value="auto">Ajustar à imagem</option>
+            <option value="a4" selected>A4</option>
+            <option value="letter">Carta</option>
+            <option value="legal">Ofício</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Orientação</label>
+          <div class="radio-cards" id="orientCards">
+            <label class="radio-card active" data-v="auto"><input type="radio" name="or" checked>Automática</label>
+            <label class="radio-card" data-v="portrait"><input type="radio" name="or">Retrato</label>
+            <label class="radio-card" data-v="landscape"><input type="radio" name="or">Paisagem</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>Margens</label>
+          <select id="margin">
+            <option value="0">Nenhuma</option>
+            <option value="28" selected>Pequena</option>
+            <option value="56">Grande</option>
+          </select>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" id="genBtn" style="margin-top:8px;">Gerar PDF</button>
+        <div class="privacy-note" style="margin-top:18px;"><i data-icon="shield"></i><span>Processado localmente: suas imagens nunca saem do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/utif2@4.1.0/UTIF.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>
+  document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });
+</script>
+<script type="module">
+  import { PDFDocument } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  const fileListEl = document.getElementById('fileList');
+  let items = []; // {id, file, thumbDataUrl}
+
+  function extOf(name){ return (name.split('.').pop() || '').toLowerCase(); }
+  function isHeic(file){ return /heic|heif/i.test(extOf(file.name)) || /heic|heif/i.test(file.type); }
+  function isTiff(file){ return /tif|tiff/i.test(extOf(file.name)) || /tiff/i.test(file.type); }
+
+  async function makeThumb(file){
+    try {
+      if (isHeic(file)) {
+        const jpg = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.7 });
+        return URL.createObjectURL(jpg);
+      }
+      if (isTiff(file)) {
+        const buf = await U.readAsArrayBuffer(file);
+        const ifds = UTIF.decode(buf); UTIF.decodeImage(buf, ifds[0]);
+        const rgba = UTIF.toRGBA8(ifds[0]);
+        const c = document.createElement('canvas'); c.width = ifds[0].width; c.height = ifds[0].height;
+        const ctx = c.getContext('2d'); const id = ctx.createImageData(c.width, c.height); id.data.set(rgba); ctx.putImageData(id, 0, 0);
+        return c.toDataURL('image/png');
+      }
+      return await U.readAsDataURL(file);
+    } catch (e) { return null; }
+  }
+
+  function renderList(){
+    fileListEl.innerHTML = items.map(function(it){
+      return '<div class="file-row" data-id="'+it.id+'">' +
+        '<span class="f-handle">'+window.mrpdfIcon('dots')+'</span>' +
+        (it.thumb ? '<img src="'+it.thumb+'" style="width:34px;height:34px;object-fit:cover;border-radius:8px;">' : '<div class="f-ico">'+window.mrpdfIcon('image')+'</div>') +
+        '<div class="f-meta"><div class="f-name">'+U.escapeHtml(it.file.name)+'</div><div class="f-size">'+U.formatBytes(it.file.size)+'</div></div>' +
+        '<div class="f-actions"><button class="btn btn-icon btn-ghost" data-remove="'+it.id+'">'+window.mrpdfIcon('trash')+'</button></div>' +
+        '</div>';
+    }).join('');
+    fileListEl.querySelectorAll('[data-remove]').forEach(function(btn){
+      btn.addEventListener('click', function(){ items = items.filter(function(it){ return it.id !== btn.dataset.remove; }); renderList(); });
+    });
+    if (items.length > 1) U.makeSortable(fileListEl, { handle: '.f-handle', onEnd: function(){
+      const ids = Array.from(fileListEl.children).map(function(el){ return el.dataset.id; });
+      items.sort(function(a,b){ return ids.indexOf(a.id) - ids.indexOf(b.id); });
+    }});
+  }
+
+  U.setupDropzone(dropzone, {
+    accept: 'image/*,.heic,.heif,.tif,.tiff', multiple: true,
+    onFiles: async function(files){
+      for (const f of files) {
+        const id = U.uid();
+        items.push({ id: id, file: f, thumb: null });
+        renderList();
+        makeThumb(f).then(function(t){ const it = items.find(function(x){return x.id===id;}); if (it) { it.thumb = t; renderList(); } });
+      }
+    }
+  });
+
+  document.getElementById('orientCards').addEventListener('click', function(e){
+    const card = e.target.closest('.radio-card'); if (!card) return;
+    document.querySelectorAll('#orientCards .radio-card').forEach(function(c){ c.classList.remove('active'); });
+    card.classList.add('active');
+  });
+
+  const PAGE_SIZES = { a4: [595.28, 841.89], letter: [612, 792], legal: [612, 1008] };
+
+  async function decodeToCanvas(file){
+    if (isHeic(file)) {
+      const jpg = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
+      return blobToCanvas(jpg);
+    }
+    if (isTiff(file)) {
+      const buf = await U.readAsArrayBuffer(file);
+      const ifds = UTIF.decode(buf); UTIF.decodeImage(buf, ifds[0]);
+      const rgba = UTIF.toRGBA8(ifds[0]);
+      const c = document.createElement('canvas'); c.width = ifds[0].width; c.height = ifds[0].height;
+      const ctx = c.getContext('2d'); const id = ctx.createImageData(c.width, c.height); id.data.set(rgba); ctx.putImageData(id, 0, 0);
+      return c;
+    }
+    return null; // native formats handled separately
+  }
+  function blobToCanvas(blob){
+    return new Promise(function(resolve, reject){
+      const img = new Image();
+      img.onload = function(){
+        const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext('2d').drawImage(img, 0, 0);
+        URL.revokeObjectURL(img.src);
+        resolve(c);
+      };
+      img.onerror = reject;
+      img.src = URL.createObjectURL(blob);
+    });
+  }
+  function canvasToPngBytes(canvas){
+    return new Promise(function(resolve){
+      canvas.toBlob(async function(blob){ resolve(new Uint8Array(await blob.arrayBuffer())); }, 'image/png');
+    });
+  }
+
+  document.getElementById('genBtn').addEventListener('click', async function(){
+    if (!items.length) { U.toast('Adicione ao menos uma imagem.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap');
+    progressWrap.classList.remove('hidden');
+    document.getElementById('resultBox').classList.add('hidden');
+    const sizeMode = document.getElementById('pageSize').value;
+    const orient = document.querySelector('#orientCards .radio-card.active').dataset.v;
+    const margin = parseFloat(document.getElementById('margin').value);
+
+    try {
+      const out = await PDFDocument.create();
+      for (let i = 0; i < items.length; i++) {
+        const file = items[i].file;
+        const type = (file.type || '').toLowerCase();
+        let embedded, imgW, imgH;
+        if (type === 'image/png') {
+          const bytes = new Uint8Array(await U.readAsArrayBuffer(file));
+          embedded = await out.embedPng(bytes); imgW = embedded.width; imgH = embedded.height;
+        } else if (type === 'image/jpeg' || type === 'image/jpg') {
+          const bytes = new Uint8Array(await U.readAsArrayBuffer(file));
+          embedded = await out.embedJpg(bytes); imgW = embedded.width; imgH = embedded.height;
+        } else {
+          let canvas = await decodeToCanvas(file);
+          if (!canvas) canvas = await blobToCanvas(file); // webp/gif/bmp: browser can decode via <img>
+          const pngBytes = await canvasToPngBytes(canvas);
+          embedded = await out.embedPng(pngBytes); imgW = embedded.width; imgH = embedded.height;
+        }
+
+        let pageW, pageH;
+        if (sizeMode === 'auto') {
+          pageW = imgW * 0.75; pageH = imgH * 0.75; // px -> pt @ 96dpi
+        } else {
+          let [w, h] = PAGE_SIZES[sizeMode];
+          let useLandscape = orient === 'landscape' || (orient === 'auto' && imgW > imgH);
+          if (useLandscape && w < h) { const t = w; w = h; h = t; }
+          if (!useLandscape && w > h) { const t = w; w = h; h = t; }
+          pageW = w; pageH = h;
+        }
+        const page = out.addPage([pageW, pageH]);
+        const availW = pageW - margin * 2, availH = pageH - margin * 2;
+        const scale = Math.min(availW / (imgW * 0.75), availH / (imgH * 0.75));
+        const drawW = imgW * 0.75 * scale, drawH = imgH * 0.75 * scale;
+        page.drawImage(embedded, { x: (pageW - drawW) / 2, y: (pageH - drawH) / 2, width: drawW, height: drawH });
+        U.setProgress(progressWrap, ((i + 1) / items.length) * 95, 'Processando ' + file.name + '…');
+      }
+      const bytes = await out.save();
+      U.setProgress(progressWrap, 100);
+      window.__imgPdfBytes = bytes;
+      window.__imgPdfName = 'mrpdf-imagens.pdf';
+      document.getElementById('resultDesc').textContent = items.length + ' imagem(ns) · ' + U.formatBytes(bytes.length);
+      setTimeout(function(){ progressWrap.classList.add('hidden'); document.getElementById('resultBox').classList.remove('hidden'); }, 250);
+    } catch (e) {
+      console.error(e);
+      U.toast('Erro ao gerar PDF: ' + e.message, 'error');
+      progressWrap.classList.add('hidden');
+    }
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', function(){
+    if (window.__imgPdfBytes) U.downloadBytes(window.__imgPdfBytes, window.__imgPdfName, 'application/pdf');
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){ items = []; renderList(); document.getElementById('resultBox').classList.add('hidden'); });
+</script>
+</body>
+</html>

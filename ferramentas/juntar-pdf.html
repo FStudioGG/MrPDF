@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Juntar PDF grátis: combine vários arquivos em um só | MrPDF</title>
+<meta name="description" content="Junte vários arquivos PDF em um único documento, na ordem que você quiser. Grátis, rápido e 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/juntar-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Juntar PDF</div>
+    <h1>Juntar PDF</h1>
+    <p>Combine vários arquivos PDF em um único documento, na ordem que você quiser. Arraste para reordenar antes de juntar.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico" id="dzIcon"></div>
+          <h3>Arraste seus PDFs aqui</h3>
+          <p>ou clique para selecionar (pode escolher vários de uma vez)</p>
+          <span class="btn btn-secondary">Escolher arquivos</span>
+          <input type="file" accept="application/pdf,.pdf" multiple>
+        </div>
+
+        <div class="file-list" id="fileList"></div>
+
+        <div id="actionsRow" class="hidden" style="margin-top:20px;">
+          <button class="btn btn-primary btn-lg btn-block" id="mergeBtn">Juntar <span id="fileCountLbl"></span> PDFs</button>
+        </div>
+
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+
+        <div class="result-box hidden" id="resultBox">
+          <div class="r-ico" id="resultIco"></div>
+          <h3 id="resultTitle">Pronto!</h3>
+          <p id="resultDesc"></p>
+          <div class="result-stats">
+            <div><b id="statPages">0</b><span>páginas</span></div>
+            <div><b id="statSize">0</b><span>tamanho final</span></div>
+          </div>
+          <div class="result-actions">
+            <button class="btn btn-primary btn-lg" id="downloadBtn">Baixar PDF</button>
+            <button class="btn btn-secondary" id="resetBtn">Juntar outros arquivos</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel" id="sidePanel">
+        <h2>Como funciona</h2>
+        <ul class="info-list">
+          <li id="iLi1">Adicione dois ou mais arquivos PDF.</li>
+          <li id="iLi2">Arraste os cartões para definir a ordem final.</li>
+          <li id="iLi3">Clique em "Juntar" e baixe o arquivo combinado.</li>
+        </ul>
+        <div class="privacy-note" style="margin-top:18px;" id="privacyNote">
+          <span id="shieldIco"></span>
+          <span>Seus arquivos nunca saem do seu navegador: tudo é processado localmente.</span>
+        </div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>
+  document.getElementById('dzIcon').innerHTML = window.mrpdfIcon('upload');
+  document.getElementById('resultIco').innerHTML = window.mrpdfIcon('checkCircle');
+  document.getElementById('shieldIco').innerHTML = window.mrpdfIcon('shield');
+  ['iLi1','iLi2','iLi3'].forEach(function(id,i){
+    var el = document.getElementById(id);
+    el.innerHTML = window.mrpdfIcon('check') + '<span>'+el.textContent+'</span>';
+  });
+</script>
+<script type="module">
+  import { PDFDocument } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  const fileListEl = document.getElementById('fileList');
+  const actionsRow = document.getElementById('actionsRow');
+  const mergeBtn = document.getElementById('mergeBtn');
+  const fileCountLbl = document.getElementById('fileCountLbl');
+  const progressWrap = document.getElementById('progressWrap');
+  const resultBox = document.getElementById('resultBox');
+
+  let items = []; // {id, file}
+
+  function renderList(){
+    fileListEl.innerHTML = items.map(function(it){
+      return '<div class="file-row" data-id="'+it.id+'">' +
+        '<span class="f-handle">'+window.mrpdfIcon('dots')+'</span>' +
+        '<div class="f-ico">'+window.mrpdfIcon('doc')+'</div>' +
+        '<div class="f-meta"><div class="f-name">'+U.escapeHtml(it.file.name)+'</div><div class="f-size">'+U.formatBytes(it.file.size)+'</div></div>' +
+        '<div class="f-actions"><button class="btn btn-icon btn-ghost" data-remove="'+it.id+'">'+window.mrpdfIcon('trash')+'</button></div>' +
+        '</div>';
+    }).join('');
+    actionsRow.classList.toggle('hidden', items.length < 2);
+    fileCountLbl.textContent = items.length ? items.length : '';
+    fileListEl.querySelectorAll('[data-remove]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        items = items.filter(function(it){ return it.id !== btn.dataset.remove; });
+        renderList();
+      });
+    });
+    if (items.length > 1) U.makeSortable(fileListEl, { handle: '.f-handle', onEnd: syncOrder });
+  }
+  function syncOrder(){
+    const ids = Array.from(fileListEl.children).map(function(el){ return el.dataset.id; });
+    items.sort(function(a,b){ return ids.indexOf(a.id) - ids.indexOf(b.id); });
+  }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: true,
+    onFiles: function(files){
+      files.filter(function(f){ return /\.pdf$/i.test(f.name) || f.type === 'application/pdf'; })
+        .forEach(function(f){ items.push({ id: U.uid(), file: f }); });
+      renderList();
+      if (!files.length) U.toast('Selecione arquivos PDF.', 'error');
+    }
+  });
+
+  mergeBtn.addEventListener('click', async function(){
+    if (items.length < 2) return;
+    mergeBtn.disabled = true;
+    progressWrap.classList.remove('hidden');
+    resultBox.classList.add('hidden');
+    U.setProgress(progressWrap, 0, 'Lendo arquivos…');
+    try {
+      const out = await PDFDocument.create();
+      let totalSize = 0;
+      for (let i = 0; i < items.length; i++) {
+        const buf = await U.readAsArrayBuffer(items[i].file);
+        totalSize += buf.byteLength;
+        const src = await PDFDocument.load(buf, { ignoreEncryption: true });
+        const pages = await out.copyPages(src, src.getPageIndices());
+        pages.forEach(function(p){ out.addPage(p); });
+        U.setProgress(progressWrap, ((i + 1) / items.length) * 90, 'Juntando ' + items[i].file.name + '…');
+      }
+      U.setProgress(progressWrap, 95, 'Finalizando…');
+      const bytes = await out.save();
+      U.setProgress(progressWrap, 100, 'Concluído');
+      window.__mergedBytes = bytes;
+      document.getElementById('statPages').textContent = out.getPageCount();
+      document.getElementById('statSize').textContent = U.formatBytes(bytes.length);
+      document.getElementById('resultDesc').textContent = items.length + ' arquivos combinados com sucesso.';
+      setTimeout(function(){ progressWrap.classList.add('hidden'); resultBox.classList.remove('hidden'); }, 300);
+    } catch (e) {
+      console.error(e);
+      U.toast('Não foi possível juntar os PDFs: ' + e.message, 'error');
+      progressWrap.classList.add('hidden');
+    } finally {
+      mergeBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', function(){
+    if (window.__mergedBytes) U.downloadBytes(window.__mergedBytes, 'mrpdf-juntado.pdf', 'application/pdf');
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){
+    items = []; renderList(); resultBox.classList.add('hidden');
+  });
+</script>
+</body>
+</html>

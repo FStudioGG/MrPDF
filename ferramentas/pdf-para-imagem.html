@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF para Imagem grátis: exportar páginas como JPG/PNG | MrPDF</title>
+<meta name="description" content="Exporte cada página de um PDF como imagem JPG ou PNG, com a qualidade e resolução que você escolher. Grátis e no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/pdf-para-imagem.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / PDF para Imagem</div>
+    <h1>PDF para Imagem</h1>
+    <p>Exporte cada página do PDF como JPG ou PNG, na resolução que você escolher.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="image"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+    </div>
+
+    <div id="editorWrap" class="hidden tool-layout wide">
+      <div class="panel">
+        <div class="panel-title-row">
+          <strong id="fNameLbl"></strong>
+          <button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar arquivo</button>
+        </div>
+        <div class="flex gap-8" style="margin-bottom:14px;">
+          <button class="btn btn-sm btn-secondary" id="selectAllBtn">Selecionar tudo</button>
+          <button class="btn btn-sm btn-secondary" id="clearSelBtn">Limpar seleção</button>
+        </div>
+        <div class="page-grid" id="pageGrid" style="max-height:440px; overflow:auto;"></div>
+      </div>
+      <aside class="panel">
+        <h2>Opções de exportação</h2>
+        <div class="field">
+          <label>Formato</label>
+          <div class="radio-cards" id="formatCards">
+            <label class="radio-card active" data-v="jpeg"><input type="radio" name="fmt" checked>JPG</label>
+            <label class="radio-card" data-v="png"><input type="radio" name="fmt">PNG</label>
+          </div>
+        </div>
+        <div class="field" id="qualityField">
+          <label>Qualidade JPG</label>
+          <div class="slider-row"><input type="range" min="10" max="100" value="90" id="qualitySlider"><span id="qualityVal">90%</span></div>
+        </div>
+        <div class="field">
+          <label>Resolução</label>
+          <select id="scaleSelect">
+            <option value="1">Padrão (72 DPI)</option>
+            <option value="2.08" selected>Alta (150 DPI)</option>
+            <option value="4.17">Máxima (300 DPI)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" id="exportBtn">Exportar imagens</button>
+        <div class="progress-wrap hidden" id="progressWrap" style="margin-top:16px;">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="privacy-note" style="margin-top:18px;"><i data-icon="shield"></i><span>Processado localmente: seu PDF nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let fileBytes = null, fileName = '', thumbs = [];
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      fileName = files[0].name;
+      fileBytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      document.getElementById('fNameLbl').textContent = fileName;
+      show('dzWrap', false); show('editorWrap', true);
+      const grid = document.getElementById('pageGrid');
+      grid.innerHTML = '<p>Carregando páginas…</p>';
+      thumbs = await U.renderPdfThumbnails(fileBytes, { scale: 0.3 });
+      grid.innerHTML = '';
+      thumbs.forEach(function(t){
+        const el = document.createElement('div');
+        el.className = 'page-thumb selected';
+        el.dataset.idx = t.pageIndex;
+        el.appendChild(t.canvas);
+        const num = document.createElement('span'); num.className = 'pt-num'; num.textContent = t.pageIndex + 1;
+        const check = document.createElement('span'); check.className = 'pt-check';
+        el.append(num, check);
+        el.addEventListener('click', function(){ el.classList.toggle('selected'); });
+        grid.appendChild(el);
+      });
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){ show('editorWrap', false); show('dzWrap', true); });
+  document.getElementById('selectAllBtn').addEventListener('click', function(){ document.querySelectorAll('.page-thumb').forEach(function(e){ e.classList.add('selected'); }); });
+  document.getElementById('clearSelBtn').addEventListener('click', function(){ document.querySelectorAll('.page-thumb').forEach(function(e){ e.classList.remove('selected'); }); });
+
+  document.getElementById('formatCards').addEventListener('click', function(e){
+    const card = e.target.closest('.radio-card'); if (!card) return;
+    document.querySelectorAll('#formatCards .radio-card').forEach(function(c){ c.classList.remove('active'); });
+    card.classList.add('active');
+    show('qualityField', card.dataset.v === 'jpeg');
+  });
+  document.getElementById('qualitySlider').addEventListener('input', function(e){ document.getElementById('qualityVal').textContent = e.target.value + '%'; });
+
+  document.getElementById('exportBtn').addEventListener('click', async function(){
+    const selected = Array.from(document.querySelectorAll('.page-thumb.selected')).map(function(e){ return parseInt(e.dataset.idx); });
+    if (!selected.length) { U.toast('Selecione ao menos uma página.', 'error'); return; }
+    const fmt = document.querySelector('#formatCards .radio-card.active').dataset.v;
+    const quality = parseInt(document.getElementById('qualitySlider').value) / 100;
+    const scale = parseFloat(document.getElementById('scaleSelect').value);
+    const progressWrap = document.getElementById('progressWrap');
+    progressWrap.classList.remove('hidden');
+    try {
+      const pdfjsLib = await U.loadPdfJs();
+      const pdf = await pdfjsLib.getDocument({ data: fileBytes.slice(0) }).promise;
+      const base = U.baseName(fileName);
+      const ext = fmt === 'jpeg' ? 'jpg' : 'png';
+      const blobs = [];
+      for (let k = 0; k < selected.length; k++) {
+        const idx = selected[k];
+        const page = await pdf.getPage(idx + 1);
+        const viewport = page.getViewport({ scale: scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width); canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d');
+        if (fmt === 'jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+        const blob = await new Promise(function(res){ canvas.toBlob(res, fmt === 'jpeg' ? 'image/jpeg' : 'image/png', quality); });
+        blobs.push({ name: base + '-pag-' + String(idx + 1).padStart(3, '0') + '.' + ext, blob: blob });
+        U.setProgress(progressWrap, ((k + 1) / selected.length) * 95, 'Página ' + (idx + 1) + '…');
+      }
+      if (blobs.length === 1) {
+        U.setProgress(progressWrap, 100);
+        U.downloadBlob(blobs[0].blob, blobs[0].name);
+      } else {
+        const zip = new JSZip();
+        for (const b of blobs) zip.file(b.name, b.blob);
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        U.setProgress(progressWrap, 100);
+        U.downloadBlob(zipBlob, base + '-imagens.zip');
+      }
+      U.toast('Exportação concluída!');
+    } catch (e) {
+      console.error(e); U.toast('Erro ao exportar: ' + e.message, 'error');
+    }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

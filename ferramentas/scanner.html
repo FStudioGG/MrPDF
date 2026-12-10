@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Escanear documentos com a câmera grátis | MrPDF</title>
+<meta name="description" content="Fotografe documentos com a câmera, recorte, ajuste e gere um PDF com várias páginas. Grátis e processado 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/scanner.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .crop-wrap{ position:relative; margin:0 auto; max-width:560px; background:#111; border-radius:12px; overflow:hidden; }
+  .crop-wrap img, .crop-wrap video{ display:block; width:100%; }
+  .crop-rect{ position:absolute; border:2px solid #fff; box-shadow:0 0 0 2000px rgba(0,0,0,.45); cursor:move; }
+  .crop-rect .ch{ position:absolute; width:16px; height:16px; background:#fff; border:2px solid var(--accent); border-radius:50%; }
+  .crop-rect .ch.nw{ top:-9px; left:-9px; cursor:nwse-resize; } .crop-rect .ch.ne{ top:-9px; right:-9px; cursor:nesw-resize; }
+  .crop-rect .ch.sw{ bottom:-9px; left:-9px; cursor:nesw-resize; } .crop-rect .ch.se{ bottom:-9px; right:-9px; cursor:nwse-resize; }
+  .filter-row{ display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; justify-content:center; }
+  .filter-row button{ padding:8px 14px; border-radius:var(--radius-pill); border:1.5px solid var(--border); background:var(--bg-elevated); cursor:pointer; font-size:13px; }
+  .filter-row button.active{ background:var(--accent); color:#fff; border-color:var(--accent); }
+  .pages-strip{ display:flex; gap:12px; flex-wrap:wrap; margin-top:18px; }
+  .pages-strip .page-thumb{ width:100px; }
+  .camera-error{ text-align:center; padding:30px 20px; color:var(--text-muted); }
+</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Scanner</div>
+    <h1>Scanner de documentos</h1>
+    <p>Fotografe ou envie imagens de documentos, recorte e gere um PDF com várias páginas.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="captureStage" class="panel" style="max-width:640px;margin:0 auto;">
+      <div class="camera-stage" id="cameraStage">
+        <video id="video" autoplay playsinline muted></video>
+      </div>
+      <div class="flex gap-8" style="justify-content:center;margin-top:16px;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-lg" id="captureBtn"><i data-icon="camera"></i> Capturar foto</button>
+        <label class="btn btn-secondary btn-lg">Enviar imagem<input type="file" id="uploadInput" accept="image/*" multiple style="display:none;"></label>
+      </div>
+      <div class="hint" style="text-align:center;margin-top:10px;">Permita o acesso à câmera para fotografar diretamente, ou envie fotos já tiradas.</div>
+    </div>
+
+    <div id="cropStage" class="panel hidden" style="max-width:640px;margin:0 auto;">
+      <h2 style="margin-top:0;text-align:center;">Ajuste o recorte</h2>
+      <div class="crop-wrap" id="cropWrap">
+        <img id="cropImg">
+        <div class="crop-rect" id="cropRect">
+          <div class="ch nw"></div><div class="ch ne"></div><div class="ch sw"></div><div class="ch se"></div>
+        </div>
+      </div>
+      <div class="filter-row" id="filterRow">
+        <button data-f="none" class="active">Colorido</button>
+        <button data-f="gray">Escala de cinza</button>
+        <button data-f="bw">Preto e branco</button>
+      </div>
+      <div class="flex gap-8" style="justify-content:center;margin-top:18px;flex-wrap:wrap;">
+        <button class="btn btn-secondary" id="rotateBtn">↻ Girar 90°</button>
+        <button class="btn btn-secondary" id="discardBtn">Descartar</button>
+        <button class="btn btn-primary" id="addPageBtn">Adicionar à lista</button>
+      </div>
+    </div>
+
+    <div class="panel" style="max-width:900px;margin:24px auto 0;">
+      <div class="panel-title-row"><h2 style="margin:0;">Páginas (<span id="pageCount">0</span>)</h2>
+        <button class="btn btn-sm btn-secondary" id="addMoreBtn">+ Adicionar outra página</button>
+      </div>
+      <div class="pages-strip" id="pagesStrip"></div>
+      <button class="btn btn-primary btn-lg btn-block" id="generateBtn" style="margin-top:20px;" disabled>Gerar PDF</button>
+      <div class="progress-wrap hidden" id="progressWrap" style="margin-top:14px;">
+        <div class="progress-bar"><i></i></div>
+        <div class="progress-label"><span class="txt">Gerando PDF…</span><span class="pct">0%</span></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  import { PDFDocument } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const video = document.getElementById('video');
+  const cameraStage = document.getElementById('cameraStage');
+  let stream = null, pages = [], currentImg = null, currentFilter = 'none';
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  async function startCamera(){
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      video.srcObject = stream;
+    } catch (e) {
+      cameraStage.innerHTML = '<div class="camera-error"><i data-icon="camera"></i><p>Não foi possível acessar a câmera. Você ainda pode enviar imagens já tiradas.</p></div>';
+      document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });
+    }
+  }
+  startCamera();
+
+  document.getElementById('captureBtn').addEventListener('click', function(){
+    if (!video.videoWidth) { U.toast('Câmera indisponível. Envie uma imagem.', 'error'); return; }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    openCropStage(canvas.toDataURL('image/jpeg', 0.92));
+  });
+
+  document.getElementById('uploadInput').addEventListener('change', async function(e){
+    const files = Array.from(e.target.files || []);
+    for (const f of files) { const url = await U.readAsDataURL(f); await openCropStage(url); }
+    e.target.value = '';
+  });
+  document.getElementById('addMoreBtn').addEventListener('click', function(){ show('captureStage', true); window.scrollTo({ top: document.getElementById('captureStage').offsetTop - 20, behavior: 'smooth' }); });
+
+  function openCropStage(dataUrl){
+    return new Promise(function(resolve){
+      const img = new Image();
+      img.onload = function(){
+        currentImg = img; currentFilter = 'none';
+        document.querySelectorAll('#filterRow button').forEach(function(b){ b.classList.toggle('active', b.dataset.f === 'none'); });
+        document.getElementById('cropImg').src = dataUrl;
+        document.getElementById('cropImg').style.filter = 'none';
+        show('captureStage', false); show('cropStage', true);
+        initCropRect();
+        resolve();
+      };
+      img.src = dataUrl;
+    });
+  }
+
+  function initCropRect(){
+    const wrap = document.getElementById('cropWrap'); const rect = document.getElementById('cropRect');
+    requestAnimationFrame(function(){
+      const w = wrap.clientWidth, h = wrap.clientHeight;
+      Object.assign(rect.style, { left: (w*0.08)+'px', top: (h*0.08)+'px', width: (w*0.84)+'px', height: (h*0.84)+'px' });
+    });
+  }
+
+  (function wireCropRect(){
+    const rect = document.getElementById('cropRect');
+    const wrap = document.getElementById('cropWrap');
+    rect.addEventListener('mousedown', function(e){
+      if (e.target.classList.contains('ch')) return;
+      e.preventDefault();
+      const sx = e.clientX, sy = e.clientY, ol = parseFloat(rect.style.left), ot = parseFloat(rect.style.top);
+      function mv(ev){
+        const bounds = wrap.getBoundingClientRect();
+        let nl = ol + (ev.clientX - sx), nt = ot + (ev.clientY - sy);
+        nl = Math.max(0, Math.min(nl, bounds.width - parseFloat(rect.style.width)));
+        nt = Math.max(0, Math.min(nt, bounds.height - parseFloat(rect.style.height)));
+        rect.style.left = nl+'px'; rect.style.top = nt+'px';
+      }
+      function up(){ document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); }
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    });
+    rect.querySelectorAll('.ch').forEach(function(handle){
+      handle.addEventListener('mousedown', function(e){
+        e.preventDefault(); e.stopPropagation();
+        const corner = handle.classList[1];
+        const sx = e.clientX, sy = e.clientY;
+        const ol = parseFloat(rect.style.left), ot = parseFloat(rect.style.top), ow = parseFloat(rect.style.width), oh = parseFloat(rect.style.height);
+        function mv(ev){
+          const dx = ev.clientX - sx, dy = ev.clientY - sy;
+          let l = ol, t = ot, w = ow, h = oh;
+          if (corner === 'se') { w = Math.max(40, ow+dx); h = Math.max(40, oh+dy); }
+          else if (corner === 'sw') { w = Math.max(40, ow-dx); h = Math.max(40, oh+dy); l = ol + (ow-w); }
+          else if (corner === 'ne') { w = Math.max(40, ow+dx); h = Math.max(40, oh-dy); t = ot + (oh-h); }
+          else if (corner === 'nw') { w = Math.max(40, ow-dx); h = Math.max(40, oh-dy); l = ol + (ow-w); t = ot + (oh-h); }
+          rect.style.left = l+'px'; rect.style.top = t+'px'; rect.style.width = w+'px'; rect.style.height = h+'px';
+        }
+        function up(){ document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); }
+        document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+      });
+    });
+  })();
+
+  document.getElementById('filterRow').addEventListener('click', function(e){
+    const btn = e.target.closest('button'); if (!btn) return;
+    currentFilter = btn.dataset.f;
+    document.querySelectorAll('#filterRow button').forEach(function(b){ b.classList.toggle('active', b === btn); });
+    document.getElementById('cropImg').style.filter = currentFilter === 'gray' ? 'grayscale(1)' : currentFilter === 'bw' ? 'grayscale(1) contrast(1.8) brightness(1.08)' : 'none';
+  });
+  document.getElementById('rotateBtn').addEventListener('click', function(){
+    const rotated = document.createElement('canvas');
+    rotated.width = currentImg.naturalHeight; rotated.height = currentImg.naturalWidth;
+    const ctx = rotated.getContext('2d');
+    ctx.translate(rotated.width / 2, rotated.height / 2);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(currentImg, -currentImg.naturalWidth / 2, -currentImg.naturalHeight / 2);
+    const dataUrl = rotated.toDataURL('image/jpeg', 0.95);
+    const img = new Image();
+    img.onload = function(){
+      currentImg = img;
+      document.getElementById('cropImg').src = dataUrl;
+      initCropRect();
+    };
+    img.src = dataUrl;
+  });
+  document.getElementById('discardBtn').addEventListener('click', function(){ show('cropStage', false); show('captureStage', true); });
+
+  document.getElementById('addPageBtn').addEventListener('click', function(){
+    const rect = document.getElementById('cropRect'), imgEl = document.getElementById('cropImg');
+    const dispW = imgEl.clientWidth, dispH = imgEl.clientHeight;
+    const scaleX = currentImg.naturalWidth / dispW, scaleY = currentImg.naturalHeight / dispH;
+    const cropL = parseFloat(rect.style.left) * scaleX, cropT = parseFloat(rect.style.top) * scaleY;
+    const cropW = parseFloat(rect.style.width) * scaleX, cropH = parseFloat(rect.style.height) * scaleY;
+
+    const final = document.createElement('canvas');
+    final.width = Math.max(1, Math.round(cropW)); final.height = Math.max(1, Math.round(cropH));
+    const fctx = final.getContext('2d');
+    if (currentFilter !== 'none') fctx.filter = currentFilter === 'gray' ? 'grayscale(1)' : 'grayscale(1) contrast(1.8) brightness(1.08)';
+    fctx.drawImage(currentImg, cropL, cropT, cropW, cropH, 0, 0, final.width, final.height);
+
+    const dataUrl = final.toDataURL('image/jpeg', 0.92);
+    pages.push({ id: U.uid(), dataUrl: dataUrl, w: final.width, h: final.height });
+    renderPagesStrip();
+    show('cropStage', false); show('captureStage', true);
+  });
+
+  function renderPagesStrip(){
+    const strip = document.getElementById('pagesStrip'); strip.innerHTML = '';
+    pages.forEach(function(p){
+      const d = document.createElement('div'); d.className = 'page-thumb'; d.dataset.id = p.id;
+      const img = document.createElement('img'); img.src = p.dataUrl; d.appendChild(img);
+      const del = document.createElement('span'); del.className = 'pt-btn'; del.style.cssText = 'position:absolute;top:6px;right:6px;'; del.innerHTML = window.mrpdfIcon('trash');
+      del.addEventListener('click', function(ev){ ev.stopPropagation(); pages = pages.filter(function(x){ return x.id !== p.id; }); renderPagesStrip(); });
+      d.appendChild(del);
+      strip.appendChild(d);
+    });
+    document.getElementById('pageCount').textContent = pages.length;
+    document.getElementById('generateBtn').disabled = pages.length === 0;
+    U.makeSortable(strip, { onEnd: function(){
+      const ids = Array.from(strip.children).map(function(el){ return el.dataset.id; });
+      pages = ids.map(function(id){ return pages.find(function(p){ return p.id === id; }); });
+    }});
+  }
+
+  document.getElementById('generateBtn').addEventListener('click', async function(){
+    if (!pages.length) return;
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    try {
+      const doc = await PDFDocument.create();
+      for (let i = 0; i < pages.length; i++) {
+        const p = pages[i];
+        const bytes = dataUrlToBytes(p.dataUrl);
+        const img = await doc.embedJpg(bytes);
+        const page = doc.addPage([p.w, p.h]);
+        page.drawImage(img, { x: 0, y: 0, width: p.w, height: p.h });
+        U.setProgress(progressWrap, ((i+1)/pages.length)*90);
+      }
+      const bytes = await doc.save();
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, 'documento-escaneado.pdf', 'application/pdf');
+      U.toast('PDF gerado com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro ao gerar PDF: ' + e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+
+  function dataUrlToBytes(dataUrl){ const base64=dataUrl.split(',')[1]; const bin=atob(base64); const bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); return bytes; }
+</script>
+</body>
+</html>

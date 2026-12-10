@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converter HTML em PDF grátis | MrPDF</title>
+<meta name="description" content="Cole um código HTML ou envie um arquivo .html e converta em PDF, com tamanho de página e orientação ajustáveis. Grátis e no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/html-para-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  #htmlInput{ width:100%; min-height:260px; font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+  #previewFrame{ width:100%; height:420px; border:1.5px solid var(--border); border-radius:12px; background:#fff; }
+</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / HTML em PDF</div>
+    <h1>HTML em PDF</h1>
+    <p>Cole um código HTML ou envie um arquivo .html e converta em PDF.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout wide">
+      <div class="panel">
+        <div class="field">
+          <label>Código HTML</label>
+          <textarea id="htmlInput" placeholder="&lt;h1&gt;Olá mundo&lt;/h1&gt;&lt;p&gt;Cole seu HTML aqui…&lt;/p&gt;"></textarea>
+        </div>
+        <div class="flex gap-8" style="margin-bottom:14px;">
+          <label class="btn btn-secondary btn-sm">Enviar arquivo .html<input type="file" id="fileInput" accept=".html,.htm,text/html" style="display:none;"></label>
+          <button class="btn btn-secondary btn-sm" id="previewBtn">Atualizar pré-visualização</button>
+        </div>
+        <iframe id="previewFrame" sandbox=""></iframe>
+      </div>
+
+      <aside class="panel">
+        <h2>Configurações</h2>
+        <div class="field">
+          <label>Tamanho da página</label>
+          <select id="pageSize"><option value="a4">A4</option><option value="letter">Carta (Letter)</option></select>
+        </div>
+        <div class="field">
+          <label>Orientação</label>
+          <div class="radio-cards">
+            <label class="radio-card active" data-v="p"><input type="radio" name="o" checked>Retrato</label>
+            <label class="radio-card" data-v="l"><input type="radio" name="o">Paisagem</label>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" id="convertBtn" style="margin-top:10px;">Converter em PDF</button>
+        <div class="progress-wrap hidden" id="progressWrap" style="margin-top:14px;">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="privacy-note" style="margin-top:16px;"><i data-icon="shield"></i><span>Processado localmente: seu conteúdo nunca sai do navegador.</span></div>
+        <p class="hint" style="margin-top:12px;">Tags &lt;script&gt; são removidas por segurança. O resultado é uma renderização visual do HTML e não gera texto selecionável perfeito em layouts muito complexos.</p>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script>
+  const U = window.MrPDFUtils;
+  const htmlInput = document.getElementById('htmlInput');
+  const previewFrame = document.getElementById('previewFrame');
+
+  document.getElementById('fileInput').addEventListener('change', async function(e){
+    if (!e.target.files[0]) return;
+    htmlInput.value = await U.readAsText(e.target.files[0]);
+    updatePreview();
+  });
+  document.getElementById('previewBtn').addEventListener('click', updatePreview);
+
+  document.querySelectorAll('.radio-cards .radio-card').forEach(function(c){
+    c.addEventListener('click', function(){
+      c.parentElement.querySelectorAll('.radio-card').forEach(function(x){ x.classList.remove('active'); });
+      c.classList.add('active');
+    });
+  });
+
+  function stripScripts(html){
+    return html.replace(/<script[\s\S]*?<\/script>/gi, '');
+  }
+  function updatePreview(){
+    previewFrame.srcdoc = stripScripts(htmlInput.value || '<p style="color:#888;font-family:sans-serif;">Nada para pré-visualizar ainda.</p>');
+  }
+  updatePreview();
+
+  document.getElementById('convertBtn').addEventListener('click', async function(){
+    const raw = htmlInput.value.trim();
+    if (!raw) { U.toast('Cole ou envie um HTML primeiro.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 15, 'Renderizando…');
+    const hidden = document.createElement('div');
+    hidden.style.cssText = 'position:fixed; left:-99999px; top:0; width:760px; background:#fff; font-family:Helvetica,Arial,sans-serif; color:#111;';
+    hidden.innerHTML = stripScripts(raw);
+    document.body.appendChild(hidden);
+    try {
+      const orient = document.querySelector('.radio-cards .radio-card.active').dataset.v;
+      const bytes = await U.htmlToPdfBytes(hidden, { pageSize: document.getElementById('pageSize').value, orientation: orient });
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, 'documento.pdf', 'application/pdf');
+      U.toast('PDF gerado com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro ao converter: ' + e.message, 'error'); }
+    document.body.removeChild(hidden);
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marca d'água em PDF grátis: texto ou imagem | MrPDF</title>
+<meta name="description" content="Insira uma marca d'água em texto ou imagem em todas as páginas do seu PDF, com opacidade, ângulo e posição ajustáveis. Grátis e no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/marca-dagua.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .wm-preview{ position:relative; margin:0 auto; background:#fff; box-shadow:var(--shadow-md); overflow:hidden; }
+  .wm-preview canvas{ display:block; width:100%; }
+  .wm-overlay-text{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; font-family:Helvetica,Arial,sans-serif; white-space:nowrap; }
+  .wm-overlay-img{ position:absolute; pointer-events:none; }
+  .wm-tile{ position:absolute; inset:0; display:grid; pointer-events:none; }
+</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Marca d'água</div>
+    <h1>Marca d'água em PDF</h1>
+    <p>Adicione uma marca d'água de texto ou imagem em todas as páginas do documento.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="watermark"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+    </div>
+
+    <div id="editorWrap" class="hidden tool-layout wide">
+      <div class="panel text-center">
+        <div class="wm-preview" id="wmPreview" style="max-width:420px;"></div>
+        <p class="hint" style="margin-top:14px;">Pré-visualização aproximada da primeira página.</p>
+      </div>
+
+      <aside class="panel">
+        <div class="panel-title-row"><h2 style="margin:0;">Configurações</h2><button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar</button></div>
+
+        <div class="field">
+          <label>Tipo de marca d'água</label>
+          <div class="radio-cards" id="typeCards">
+            <label class="radio-card active" data-v="text"><input type="radio" name="t" checked>Texto</label>
+            <label class="radio-card" data-v="image"><input type="radio" name="t">Imagem</label>
+          </div>
+        </div>
+
+        <div id="textOptions">
+          <div class="field"><label>Texto</label><input type="text" id="wmText" value="CONFIDENCIAL"></div>
+          <div class="field"><label>Cor</label><div class="color-row" id="wmColorRow"></div></div>
+          <div class="field"><label>Tamanho da fonte</label><div class="slider-row"><input type="range" id="wmSize" min="12" max="120" value="48"><span id="wmSizeVal">48</span></div></div>
+        </div>
+        <div id="imageOptions" class="hidden">
+          <div class="field"><label>Imagem (PNG ou JPG)</label><input type="file" id="wmImageFile" accept="image/png,image/jpeg"></div>
+        </div>
+
+        <div class="field"><label>Rotação</label><div class="slider-row"><input type="range" id="wmRotate" min="-90" max="90" value="-45"><span id="wmRotateVal">-45°</span></div></div>
+        <div class="field"><label>Opacidade</label><div class="slider-row"><input type="range" id="wmOpacity" min="5" max="100" value="30"><span id="wmOpacityVal">30%</span></div></div>
+        <div class="field">
+          <label>Disposição</label>
+          <div class="radio-cards" id="layoutCards">
+            <label class="radio-card active" data-v="center"><input type="radio" name="l" checked>Centralizada</label>
+            <label class="radio-card" data-v="tile"><input type="radio" name="l">Mosaico</label>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-lg btn-block" id="applyBtn" style="margin-top:10px;">Aplicar e baixar PDF</button>
+        <div class="progress-wrap hidden" id="progressWrap" style="margin-top:14px;">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="privacy-note" style="margin-top:16px;"><i data-icon="shield"></i><span>Processado localmente: seu PDF nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  import { PDFDocument, StandardFonts, rgb, degrees } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let fileBytes = null, fileName = '', firstPageDims = null, imageDataUrl = null;
+  const COLORS = ['#111827', '#2563eb', '#dc2626', '#6b7280'];
+  let color = COLORS[3];
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  document.getElementById('wmColorRow').innerHTML = COLORS.map(function(c){ return '<span class="color-dot' + (c===color?' active':'') + '" style="background:'+c+'" data-c="'+c+'"></span>'; }).join('');
+  document.getElementById('wmColorRow').addEventListener('click', function(e){
+    const dot = e.target.closest('.color-dot'); if (!dot) return;
+    color = dot.dataset.c;
+    document.querySelectorAll('#wmColorRow .color-dot').forEach(function(d){ d.classList.remove('active'); });
+    dot.classList.add('active');
+    updatePreview();
+  });
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      fileName = files[0].name;
+      fileBytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      show('dzWrap', false); show('editorWrap', true);
+      const thumbs = await U.renderPdfThumbnails(fileBytes, { scale: 0.6 });
+      const preview = document.getElementById('wmPreview');
+      preview.innerHTML = '';
+      preview.appendChild(thumbs[0].canvas);
+      firstPageDims = { w: thumbs[0].width, h: thumbs[0].height };
+      updatePreview();
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){ show('editorWrap', false); show('dzWrap', true); });
+
+  document.getElementById('typeCards').addEventListener('click', function(e){
+    const card = e.target.closest('.radio-card'); if (!card) return;
+    document.querySelectorAll('#typeCards .radio-card').forEach(function(c){ c.classList.remove('active'); });
+    card.classList.add('active');
+    show('textOptions', card.dataset.v === 'text'); show('imageOptions', card.dataset.v === 'image');
+    updatePreview();
+  });
+  document.getElementById('layoutCards').addEventListener('click', function(e){
+    const card = e.target.closest('.radio-card'); if (!card) return;
+    document.querySelectorAll('#layoutCards .radio-card').forEach(function(c){ c.classList.remove('active'); });
+    card.classList.add('active');
+    updatePreview();
+  });
+  ['wmText','wmSize','wmRotate','wmOpacity'].forEach(function(id){
+    document.getElementById(id).addEventListener('input', updatePreview);
+  });
+  document.getElementById('wmImageFile').addEventListener('change', async function(e){
+    if (!e.target.files[0]) return;
+    imageDataUrl = await U.readAsDataURL(e.target.files[0]);
+    updatePreview();
+  });
+
+  function currentType(){ return document.querySelector('#typeCards .radio-card.active').dataset.v; }
+  function currentLayout(){ return document.querySelector('#layoutCards .radio-card.active').dataset.v; }
+
+  function updatePreview(){
+    document.getElementById('wmSizeVal').textContent = document.getElementById('wmSize').value;
+    document.getElementById('wmRotateVal').textContent = document.getElementById('wmRotate').value + '°';
+    document.getElementById('wmOpacityVal').textContent = document.getElementById('wmOpacity').value + '%';
+    const preview = document.getElementById('wmPreview');
+    preview.querySelectorAll('.wm-overlay-text, .wm-overlay-img, .wm-tile').forEach(function(e){ e.remove(); });
+    if (!firstPageDims) return;
+    const opacity = document.getElementById('wmOpacity').value / 100;
+    const rotate = document.getElementById('wmRotate').value;
+    const type = currentType(), layout = currentLayout();
+
+    function makeNode(){
+      if (type === 'text') {
+        const d = document.createElement('div'); d.className = 'wm-overlay-text';
+        d.textContent = document.getElementById('wmText').value || 'CONFIDENCIAL';
+        d.style.color = color; d.style.opacity = opacity;
+        d.style.fontSize = Math.round(document.getElementById('wmSize').value * (firstPageDims.w / 500)) + 'px';
+        d.style.fontWeight = '700';
+        return d;
+      } else {
+        const d = document.createElement('img'); d.className = 'wm-overlay-img';
+        d.src = imageDataUrl || ''; d.style.opacity = opacity; d.style.width = '40%';
+        return d;
+      }
+    }
+    if (layout === 'center') {
+      const node = makeNode();
+      node.style.transform = 'rotate(' + (-rotate) + 'deg)';
+      if (type === 'image') { node.style.left = '30%'; node.style.top = '35%'; }
+      preview.appendChild(node);
+    } else {
+      const tile = document.createElement('div'); tile.className = 'wm-tile';
+      tile.style.gridTemplateColumns = 'repeat(2, 1fr)'; tile.style.gridTemplateRows = 'repeat(3, 1fr)';
+      for (let i = 0; i < 6; i++) {
+        const cell = document.createElement('div'); cell.style.display = 'flex'; cell.style.alignItems = 'center'; cell.style.justifyContent = 'center';
+        const node = makeNode(); node.style.position = 'static'; node.style.transform = 'rotate(' + (-rotate) + 'deg)';
+        cell.appendChild(node); tile.appendChild(cell);
+      }
+      preview.appendChild(tile);
+    }
+  }
+
+  document.getElementById('applyBtn').addEventListener('click', async function(){
+    const type = currentType(), layout = currentLayout();
+    if (type === 'image' && !imageDataUrl) { U.toast('Selecione uma imagem para a marca d\'água.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    try {
+      const doc = await PDFDocument.load(fileBytes, { ignoreEncryption: true });
+      const opacity = document.getElementById('wmOpacity').value / 100;
+      const rotateDeg = parseFloat(document.getElementById('wmRotate').value);
+      let font, img, imgDims;
+      if (type === 'text') font = await doc.embedFont(StandardFonts.HelveticaBold);
+      else {
+        const bytes = dataUrlToBytes(imageDataUrl);
+        img = imageDataUrl.includes('image/png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+      }
+      const n = parseInt(color.replace('#',''),16);
+      const colorRgb = rgb(((n>>16)&255)/255, ((n>>8)&255)/255, (n&255)/255);
+      const text = document.getElementById('wmText').value || 'CONFIDENCIAL';
+      const baseSize = parseFloat(document.getElementById('wmSize').value);
+
+      const pages = doc.getPages();
+      pages.forEach(function(page, i){
+        const { width, height } = page.getSize();
+        function placeAt(cx, cy, size){
+          if (type === 'text') {
+            const w = font.widthOfTextAtSize(text, size);
+            page.drawText(text, { x: cx - w/2, y: cy - size*0.35, size: size, font: font, color: colorRgb, opacity: opacity, rotate: degrees(rotateDeg) });
+          } else {
+            const iw = width * 0.35, ih = iw * (img.height/img.width);
+            page.drawImage(img, { x: cx - iw/2, y: cy - ih/2, width: iw, height: ih, opacity: opacity, rotate: degrees(rotateDeg) });
+          }
+        }
+        if (layout === 'center') {
+          placeAt(width/2, height/2, baseSize);
+        } else {
+          const cols = 2, rows = 3;
+          for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+            placeAt(width * (c+0.5)/cols, height * (r+0.5)/rows, baseSize * 0.7);
+          }
+        }
+        U.setProgress(progressWrap, ((i+1)/pages.length)*90);
+      });
+      const bytes = await doc.save();
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, U.baseName(fileName) + '-marcadagua.pdf', 'application/pdf');
+      U.toast('Marca d\'água aplicada com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro: ' + e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+
+  function dataUrlToBytes(dataUrl){
+    const base64 = dataUrl.split(',')[1]; const bin = atob(base64); const bytes = new Uint8Array(bin.length);
+    for (let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+</script>
+</body>
+</html>

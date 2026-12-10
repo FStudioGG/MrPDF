@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converter PDF em SVG grátis | MrPDF</title>
+<meta name="description" content="Converta páginas de um PDF em arquivos SVG, prontos para usar em qualquer editor. Grátis e processado 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/pdf-para-svg.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / PDF em SVG</div>
+    <h1>PDF em SVG</h1>
+    <p>Converta as páginas do seu PDF em arquivos SVG individuais.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="vector"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+    </div>
+
+    <div id="pageWrap" class="hidden">
+      <div class="panel">
+        <h2>Selecione as páginas e a resolução</h2>
+        <div class="flex gap-8" style="margin-bottom:16px;">
+          <button class="btn btn-sm btn-secondary" id="selectAllBtn">Selecionar todas</button>
+          <button class="btn btn-sm btn-secondary" id="selectNoneBtn">Limpar seleção</button>
+          <span style="flex:1;"></span>
+          <select id="resSelect">
+            <option value="1.5">Padrão</option>
+            <option value="2.5" selected>Alta resolução</option>
+            <option value="4">Máxima</option>
+          </select>
+        </div>
+        <div class="page-grid" id="pageGrid"></div>
+      </div>
+      <div class="panel" style="margin-top:20px; display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-lg" id="convertBtn">Converter selecionadas</button>
+        <button class="btn btn-secondary" id="changeFileBtn">Trocar arquivo</button>
+      </div>
+      <div class="progress-wrap hidden" id="progressWrap">
+        <div class="progress-bar"><i></i></div>
+        <div class="progress-label"><span class="txt">Convertendo…</span><span class="pct">0%</span></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let srcBytes = null, baseName = 'documento', numPages = 0, pagePtSizes = [];
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      baseName = U.baseName(files[0].name);
+      srcBytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      const thumbs = await U.renderPdfThumbnails(srcBytes, { scale: 0.3 });
+      numPages = thumbs.length;
+      const grid = document.getElementById('pageGrid'); grid.innerHTML = '';
+      const pdfjsLib = await U.loadPdfJs();
+      const pdf = await pdfjsLib.getDocument({ data: srcBytes.slice(0) }).promise;
+      pagePtSizes = [];
+      for (let i = 0; i < thumbs.length; i++) {
+        const p = await pdf.getPage(i + 1);
+        const vp = p.getViewport({ scale: 1 });
+        pagePtSizes.push({ w: vp.width, h: vp.height });
+        const cell = document.createElement('div'); cell.className = 'page-thumb selected'; cell.dataset.idx = i;
+        cell.appendChild(thumbs[i].canvas);
+        const num = document.createElement('span'); num.className = 'pt-num'; num.textContent = i + 1;
+        const check = document.createElement('span'); check.className = 'pt-check';
+        cell.append(num, check);
+        cell.addEventListener('click', function(){ cell.classList.toggle('selected'); });
+        grid.appendChild(cell);
+      }
+      show('dzWrap', false); show('pageWrap', true);
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){ show('pageWrap', false); show('dzWrap', true); });
+  document.getElementById('selectAllBtn').addEventListener('click', function(){ document.querySelectorAll('.page-thumb').forEach(function(e){ e.classList.add('selected'); }); });
+  document.getElementById('selectNoneBtn').addEventListener('click', function(){ document.querySelectorAll('.page-thumb').forEach(function(e){ e.classList.remove('selected'); }); });
+
+  document.getElementById('convertBtn').addEventListener('click', async function(){
+    const indices = Array.from(document.querySelectorAll('.page-thumb.selected')).map(function(c){ return parseInt(c.dataset.idx); });
+    if (!indices.length) { U.toast('Selecione ao menos uma página.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    try {
+      const scale = parseFloat(document.getElementById('resSelect').value);
+      const pdfjsLib = await U.loadPdfJs();
+      const pdf = await pdfjsLib.getDocument({ data: srcBytes.slice(0) }).promise;
+      const zip = indices.length > 1 ? new JSZip() : null;
+      let singleSvg = null, singleName = null;
+      for (let k = 0; k < indices.length; k++) {
+        const i = indices[k];
+        const page = await pdf.getPage(i + 1);
+        const viewport = page.getViewport({ scale: scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width; canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+        const png = canvas.toDataURL('image/png');
+        const pt = pagePtSizes[i];
+        const svg = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="' + pt.w + 'pt" height="' + pt.h + 'pt" viewBox="0 0 ' + pt.w + ' ' + pt.h + '">\n' +
+          '  <image width="' + pt.w + '" height="' + pt.h + '" xlink:href="' + png + '"/>\n' +
+          '</svg>\n';
+        const name = baseName + '-pagina-' + (i + 1) + '.svg';
+        if (zip) zip.file(name, svg); else { singleSvg = svg; singleName = name; }
+        U.setProgress(progressWrap, ((k + 1) / indices.length) * 90);
+      }
+      if (zip) {
+        const blob = await zip.generateAsync({ type: 'blob' });
+        U.downloadBlob(blob, baseName + '-svg.zip');
+      } else {
+        U.downloadBlob(new Blob([singleSvg], { type: 'image/svg+xml' }), singleName);
+      }
+      U.setProgress(progressWrap, 100);
+      U.toast('Conversão concluída!');
+    } catch (e) { console.error(e); U.toast('Erro ao converter: ' + e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

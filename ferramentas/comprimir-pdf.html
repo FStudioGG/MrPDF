@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Comprimir PDF grátis: reduza o tamanho do arquivo | MrPDF</title>
+<meta name="description" content="Reduza o tamanho de um PDF escolhendo o nível de compressão. Grátis e 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/comprimir-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Comprimir PDF</div>
+    <h1>Comprimir PDF</h1>
+    <p>Reduza o tamanho do seu PDF escolhendo o nível de compressão ideal para o seu caso.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="compress"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+
+        <div id="afterLoad" class="hidden">
+          <div class="file-row" style="margin-top:16px;">
+            <div class="f-ico"><i data-icon="doc"></i></div>
+            <div class="f-meta"><div class="f-name" id="fName"></div><div class="f-size" id="fMeta"></div></div>
+            <div class="f-actions"><button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar</button></div>
+          </div>
+
+          <div class="field" style="margin-top:22px;">
+            <label>Nível de compressão</label>
+            <div class="radio-cards" id="levelCards">
+              <label class="radio-card active" data-level="leve"><input type="radio" name="lvl" checked>Leve</label>
+              <label class="radio-card" data-level="media"><input type="radio" name="lvl">Média</label>
+              <label class="radio-card" data-level="alta"><input type="radio" name="lvl">Alta</label>
+              <label class="radio-card" data-level="maxima"><input type="radio" name="lvl">Máxima</label>
+            </div>
+          </div>
+          <p id="levelDesc" class="hint"></p>
+          <div class="alert alert-warning hidden" id="rasterWarning" style="margin-bottom:16px;">
+            <i data-icon="alert"></i>
+            <span>Nesse nível as páginas são transformadas em imagens para reduzir mais o tamanho, e o texto deixa de ser selecionável/pesquisável. Ideal para PDFs escaneados ou cheios de fotos.</span>
+          </div>
+
+          <button class="btn btn-primary btn-lg btn-block" id="compressBtn">Comprimir PDF</button>
+        </div>
+
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+
+        <div class="result-box hidden" id="resultBox">
+          <div class="r-ico"><i data-icon="checkCircle"></i></div>
+          <h3 id="resultTitle">Pronto!</h3>
+          <div class="result-stats">
+            <div><b id="statOrig">0</b><span>tamanho original</span></div>
+            <div><b id="statNew">0</b><span>tamanho final</span></div>
+            <div><b id="statPct">0%</b><span>economizado</span></div>
+          </div>
+          <div class="result-actions">
+            <button class="btn btn-primary btn-lg" id="downloadBtn">Baixar PDF comprimido</button>
+            <button class="btn btn-secondary" id="resetBtn">Comprimir outro arquivo</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <h2>Níveis de compressão</h2>
+        <ul class="info-list">
+          <li><i data-icon="check"></i><span><b>Leve</b>: reestrutura o arquivo mantendo o texto selecionável. Redução pequena.</span></li>
+          <li><i data-icon="check"></i><span><b>Média/Alta/Máxima</b>: rasteriza as páginas como imagem JPEG em qualidade decrescente, com redução bem maior.</span></li>
+        </ul>
+        <div class="privacy-note" style="margin-top:18px;"><i data-icon="shield"></i><span>Processado localmente: seu PDF nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>
+  document.querySelectorAll('[data-icon]').forEach(function(el){
+    el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon'));
+  });
+</script>
+<script type="module">
+  import { PDFDocument } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let file = null, fileBytes = null;
+
+  const LEVELS = {
+    leve:   { label: 'Leve: mantém texto selecionável, redução pequena.', raster: false },
+    media:  { label: 'Média: boa redução, qualidade de imagem alta (escala 2.0, qualidade 78%).', raster: true, scale: 2.0, quality: 0.78 },
+    alta:   { label: 'Alta: redução maior, qualidade de imagem média (escala 1.4, qualidade 55%).', raster: true, scale: 1.4, quality: 0.55 },
+    maxima: { label: 'Máxima: menor tamanho possível (escala 1.0, qualidade 32%).', raster: true, scale: 1.0, quality: 0.32 },
+  };
+  let level = 'leve';
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      file = files[0];
+      fileBytes = new Uint8Array(await U.readAsArrayBuffer(file));
+      document.getElementById('fName').textContent = file.name;
+      document.getElementById('fMeta').textContent = U.formatBytes(file.size);
+      show('afterLoad', true);
+      document.getElementById('resultBox').classList.add('hidden');
+      updateLevelDesc();
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){ show('afterLoad', false); file = null; fileBytes = null; });
+
+  function updateLevelDesc(){
+    document.getElementById('levelDesc').textContent = LEVELS[level].label;
+    show('rasterWarning', LEVELS[level].raster);
+  }
+  document.getElementById('levelCards').addEventListener('click', function(e){
+    const card = e.target.closest('.radio-card'); if (!card) return;
+    document.querySelectorAll('#levelCards .radio-card').forEach(function(c){ c.classList.remove('active'); });
+    card.classList.add('active');
+    level = card.dataset.level;
+    updateLevelDesc();
+  });
+
+  document.getElementById('compressBtn').addEventListener('click', async function(){
+    const progressWrap = document.getElementById('progressWrap');
+    progressWrap.classList.remove('hidden');
+    document.getElementById('resultBox').classList.add('hidden');
+    U.setProgress(progressWrap, 2, 'Lendo PDF…');
+    try {
+      const cfg = LEVELS[level];
+      let outBytes;
+      if (!cfg.raster) {
+        const doc = await PDFDocument.load(fileBytes, { ignoreEncryption: true, updateMetadata: false });
+        outBytes = await doc.save({ useObjectStreams: true });
+      } else {
+        const pdfjsLib = await U.loadPdfJs();
+        const pdf = await pdfjsLib.getDocument({ data: fileBytes.slice(0) }).promise;
+        const out = await PDFDocument.create();
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: cfg.scale });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(viewport.width);
+          canvas.height = Math.round(viewport.height);
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          const blob = await new Promise(function(res){ canvas.toBlob(res, 'image/jpeg', cfg.quality); });
+          const jpgBytes = new Uint8Array(await blob.arrayBuffer());
+          const img = await out.embedJpg(jpgBytes);
+          const pw = viewport.width / cfg.scale, ph = viewport.height / cfg.scale;
+          const op = out.addPage([pw, ph]);
+          op.drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+          U.setProgress(progressWrap, (i / pdf.numPages) * 90, 'Comprimindo página ' + i + ' de ' + pdf.numPages + '…');
+        }
+        outBytes = await out.save();
+      }
+      U.setProgress(progressWrap, 100);
+      const origSize = fileBytes.length, newSize = outBytes.length;
+      const pct = Math.max(0, Math.round((1 - newSize / origSize) * 100));
+      document.getElementById('statOrig').textContent = U.formatBytes(origSize);
+      document.getElementById('statNew').textContent = U.formatBytes(newSize);
+      document.getElementById('statPct').textContent = pct + '%';
+      document.getElementById('resultTitle').textContent = newSize < origSize ? 'PDF comprimido com sucesso!' : 'Pronto (esse PDF já estava bem otimizado)';
+      window.__compressedBytes = outBytes;
+      window.__compressedName = U.baseName(file.name) + '-comprimido.pdf';
+      setTimeout(function(){ progressWrap.classList.add('hidden'); document.getElementById('resultBox').classList.remove('hidden'); }, 300);
+    } catch (e) {
+      console.error(e);
+      U.toast('Não foi possível comprimir: ' + e.message, 'error');
+      progressWrap.classList.add('hidden');
+    }
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', function(){
+    if (window.__compressedBytes) U.downloadBytes(window.__compressedBytes, window.__compressedName, 'application/pdf');
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){
+    document.getElementById('changeFileBtn').click();
+    document.getElementById('resultBox').classList.add('hidden');
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "MrPDF: Ferramentas de PDF gratuitas e open source",
+  "short_name": "MrPDF",
+  "description": "Junte, divida, comprima, converta, assine e edite PDFs gratuitamente, direto no navegador. Sem login, sem upload para servidores, sem anúncios.",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "assets/img/icon-16.png", "sizes": "16x16", "type": "image/png" },
+    { "src": "assets/img/icon-32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "assets/img/icon-48.png", "sizes": "48x48", "type": "image/png" },
+    { "src": "assets/img/icon-64.png", "sizes": "64x64", "type": "image/png" },
+    { "src": "assets/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

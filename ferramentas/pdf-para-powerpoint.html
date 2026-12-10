@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converter PDF em PowerPoint grátis | MrPDF</title>
+<meta name="description" content="Converta cada página de um PDF em um slide do PowerPoint (.pptx). Grátis e processado 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/pdf-para-powerpoint.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / PDF em PowerPoint</div>
+    <h1>PDF em PowerPoint</h1>
+    <p>Converta cada página do PDF em um slide de apresentação (.pptx).</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="slide"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+    </div>
+    <div class="progress-wrap hidden" id="progressWrap" style="max-width:600px;margin:14px auto 0;">
+      <div class="progress-bar"><i></i></div>
+      <div class="progress-label"><span class="txt">Convertendo…</span><span class="pct">0%</span></div>
+    </div>
+    <div class="panel hidden" id="donePanel" style="max-width:600px;margin:20px auto 0;text-align:center;">
+      <div class="dz-ico" style="margin:0 auto 14px;"><i data-icon="check"></i></div>
+      <h3>Apresentação gerada!</h3>
+      <p class="hint" style="margin-bottom:16px;">Cada página virou um slide com a imagem da página em alta resolução.</p>
+      <button class="btn btn-primary btn-block" id="downloadBtn">Baixar .pptx</button>
+      <button class="btn btn-secondary btn-block" id="resetBtn" style="margin-top:10px;">Converter outro arquivo</button>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let baseName = 'apresentacao', pptxBlob = null;
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      baseName = U.baseName(files[0].name);
+      const bytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+      try {
+        const pdfjsLib = await U.loadPdfJs();
+        const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+        const firstPage = await pdf.getPage(1);
+        const firstVp = firstPage.getViewport({ scale: 1 });
+        const wIn = firstVp.width / 72, hIn = firstVp.height / 72;
+        const pres = new PptxGenJS();
+        pres.defineLayout({ name: 'MRPDF_CUSTOM', width: wIn, height: hIn });
+        pres.layout = 'MRPDF_CUSTOM';
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: 2 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+          const slide = pres.addSlide();
+          slide.addImage({ data: dataUrl, x: 0, y: 0, w: wIn, h: hIn });
+          U.setProgress(progressWrap, (i / pdf.numPages) * 90);
+        }
+        pptxBlob = await pres.write({ outputType: 'blob' });
+        U.setProgress(progressWrap, 100);
+        show('dzWrap', false); show('donePanel', true);
+      } catch (e) { console.error(e); U.toast('Erro ao converter: ' + e.message, 'error'); }
+      setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+    }
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', function(){
+    if (pptxBlob) U.downloadBlob(pptxBlob, baseName + '.pptx');
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){ show('donePanel', false); show('dzWrap', true); });
+</script>
+</body>
+</html>

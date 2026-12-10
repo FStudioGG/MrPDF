@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Organizar páginas de PDF: reordenar, girar, excluir | MrPDF</title>
+<meta name="description" content="Reordene, gire, duplique, extraia ou exclua páginas de um PDF arrastando miniaturas. Grátis e 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/organizar-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Organizar páginas</div>
+    <h1>Organizar páginas do PDF</h1>
+    <p>Arraste para reordenar, gire, duplique, extraia ou exclua páginas, tudo com miniaturas visuais.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="upload"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+    </div>
+
+    <div id="editorWrap" class="hidden" style="max-width:1180px; margin-inline:auto;">
+      <div class="panel" style="margin-bottom:20px;">
+        <div class="panel-title-row">
+          <div><strong id="fNameLbl"></strong> <span class="badge badge-soon" id="pageCountLbl" style="margin-left:8px;"></span></div>
+          <button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar arquivo</button>
+        </div>
+        <div class="flex gap-8" style="align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+          <label for="outNameInput" style="font-size:13.5px;font-weight:600;">Nome do arquivo de saída</label>
+          <div class="field" style="margin-bottom:0;max-width:320px;flex:1;min-width:200px;">
+            <input type="text" id="outNameInput" placeholder="documento-organizado">
+          </div>
+          <span style="color:var(--text-muted);font-size:14px;">.pdf</span>
+        </div>
+        <div class="flex gap-8" style="flex-wrap:wrap;">
+          <button class="btn btn-sm btn-secondary" id="selectAllBtn"><i data-icon="check"></i> Selecionar tudo</button>
+          <button class="btn btn-sm btn-secondary" id="clearSelBtn">Limpar seleção</button>
+          <button class="btn btn-sm btn-secondary" id="rotLeftBtn"><i data-icon="rotate" style="transform:scaleX(-1)"></i> Girar ↺</button>
+          <button class="btn btn-sm btn-secondary" id="rotRightBtn"><i data-icon="rotate"></i> Girar ↻</button>
+          <button class="btn btn-sm btn-secondary" id="dupBtn"><i data-icon="duplicate"></i> Duplicar</button>
+          <button class="btn btn-sm btn-secondary" id="extractBtn"><i data-icon="download"></i> Extrair selecionadas</button>
+          <button class="btn btn-sm btn-danger" id="delBtn"><i data-icon="trash"></i> Excluir</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="page-grid" id="pageGrid"></div>
+      </div>
+
+      <div class="panel" style="margin-top:20px; display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-lg" id="saveBtn">Salvar alterações e baixar PDF</button>
+        <span class="hint" id="pageSummary"></span>
+      </div>
+
+      <div class="progress-wrap hidden" id="progressWrap">
+        <div class="progress-bar"><i></i></div>
+        <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>
+  document.querySelectorAll('[data-icon]').forEach(function(el){
+    var name = el.getAttribute('data-icon'), style = el.getAttribute('style');
+    var span = document.createElement('span');
+    span.innerHTML = window.mrpdfIcon(name);
+    if (style) span.firstElementChild.setAttribute('style', style);
+    el.replaceWith(span.firstElementChild);
+  });
+</script>
+<script type="module">
+  import { PDFDocument, degrees } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  const grid = document.getElementById('pageGrid');
+  let srcBytes = null, srcName = '';
+  let pages = []; // {key, origIndex, rotation, selected}
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  function cloneCanvas(canvas){
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    copy.getContext('2d').drawImage(canvas, 0, 0);
+    return copy;
+  }
+
+  function renderGrid(){
+    grid.innerHTML = '';
+    pages.forEach(function(p, idx){
+      const el = document.createElement('div');
+      el.className = 'page-thumb' + (p.selected ? ' selected' : '');
+      el.dataset.key = p.key;
+      el.appendChild(p.canvas);
+      p.canvas.style.transform = 'rotate(' + p.rotation + 'deg)';
+      const num = document.createElement('span'); num.className = 'pt-num'; num.textContent = idx + 1;
+      const check = document.createElement('span'); check.className = 'pt-check';
+      const actions = document.createElement('div'); actions.className = 'pt-actions';
+      actions.innerHTML =
+        '<button class="pt-btn" data-act="rotL" title="Girar ↺">' + window.mrpdfIcon('rotate') + '</button>' +
+        '<button class="pt-btn" data-act="dup" title="Duplicar">' + window.mrpdfIcon('duplicate') + '</button>' +
+        '<button class="pt-btn" data-act="del" title="Excluir">' + window.mrpdfIcon('trash') + '</button>';
+      el.append(num, check, actions);
+      el.addEventListener('click', function(e){
+        if (e.target.closest('.pt-btn')) return;
+        p.selected = !p.selected;
+        el.classList.toggle('selected', p.selected);
+      });
+      actions.addEventListener('click', function(e){
+        const btn = e.target.closest('.pt-btn'); if (!btn) return;
+        e.stopPropagation();
+        if (btn.dataset.act === 'rotL') { p.rotation = (p.rotation + 270) % 360; p.canvas.style.transform = 'rotate(' + p.rotation + 'deg)'; }
+        if (btn.dataset.act === 'del') { pages = pages.filter(function(x){ return x.key !== p.key; }); renderGrid(); }
+        if (btn.dataset.act === 'dup') {
+          const copy = { key: U.uid(), origIndex: p.origIndex, rotation: p.rotation, selected: false, canvas: cloneCanvas(p.canvas) };
+          const i = pages.indexOf(p);
+          pages.splice(i + 1, 0, copy);
+          renderGrid();
+        }
+      });
+      grid.appendChild(el);
+    });
+    updateSummary();
+  }
+
+  function outputFileName(){
+    let name = document.getElementById('outNameInput').value.trim();
+    name = name.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]/g, '').trim();
+    if (!name) name = U.baseName(srcName) + '-organizado';
+    return name + '.pdf';
+  }
+
+  function updateSummary(){
+    document.getElementById('pageSummary').textContent = pages.length + ' página(s) no total · ' + pages.filter(function(p){return p.selected;}).length + ' selecionada(s)';
+  }
+
+  async function loadFile(f){
+    srcName = f.name;
+    srcBytes = new Uint8Array(await U.readAsArrayBuffer(f));
+    document.getElementById('fNameLbl').textContent = f.name;
+    document.getElementById('outNameInput').value = U.baseName(f.name) + '-organizado';
+    show('dzWrap', false);
+    show('editorWrap', true);
+    grid.innerHTML = '<p>Carregando páginas…</p>';
+    const thumbs = await U.renderPdfThumbnails(srcBytes, { scale: 0.3 });
+    pages = thumbs.map(function(t){ return { key: U.uid(), origIndex: t.pageIndex, rotation: 0, selected: false, canvas: t.canvas }; });
+    document.getElementById('pageCountLbl').textContent = pages.length + (pages.length === 1 ? ' página' : ' páginas');
+    renderGrid();
+    U.makeSortable(grid, { onEnd: function(){
+      const order = Array.from(grid.children).map(function(el){ return el.dataset.key; });
+      pages.sort(function(a,b){ return order.indexOf(a.key) - order.indexOf(b.key); });
+      updateSummary();
+    }});
+  }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      loadFile(files[0]);
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){
+    show('editorWrap', false); show('dzWrap', true); pages = []; srcBytes = null;
+  });
+
+  document.getElementById('selectAllBtn').addEventListener('click', function(){ pages.forEach(function(p){ p.selected = true; }); renderGrid(); });
+  document.getElementById('clearSelBtn').addEventListener('click', function(){ pages.forEach(function(p){ p.selected = false; }); renderGrid(); });
+  function selectedOrAll(){ const sel = pages.filter(function(p){return p.selected;}); return sel.length ? sel : pages; }
+  document.getElementById('rotLeftBtn').addEventListener('click', function(){ selectedOrAll().forEach(function(p){ p.rotation = (p.rotation + 270) % 360; p.canvas.style.transform = 'rotate(' + p.rotation + 'deg)'; }); });
+  document.getElementById('rotRightBtn').addEventListener('click', function(){ selectedOrAll().forEach(function(p){ p.rotation = (p.rotation + 90) % 360; p.canvas.style.transform = 'rotate(' + p.rotation + 'deg)'; }); });
+  document.getElementById('delBtn').addEventListener('click', function(){
+    const sel = pages.filter(function(p){return p.selected;});
+    if (!sel.length) { U.toast('Selecione ao menos uma página para excluir.', 'error'); return; }
+    pages = pages.filter(function(p){ return !p.selected; });
+    renderGrid();
+  });
+  document.getElementById('dupBtn').addEventListener('click', function(){
+    const sel = pages.filter(function(p){return p.selected;});
+    if (!sel.length) { U.toast('Selecione ao menos uma página para duplicar.', 'error'); return; }
+    sel.forEach(function(p){
+      const i = pages.indexOf(p);
+      const copy = { key: U.uid(), origIndex: p.origIndex, rotation: p.rotation, selected: false, canvas: cloneCanvas(p.canvas) };
+      pages.splice(i + 1, 0, copy);
+    });
+    renderGrid();
+  });
+
+  async function buildPdf(list){
+    const src = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+    const out = await PDFDocument.create();
+    const copied = await out.copyPages(src, list.map(function(p){ return p.origIndex; }));
+    copied.forEach(function(page, i){
+      page.setRotation(degrees((page.getRotation().angle + list[i].rotation) % 360));
+      out.addPage(page);
+    });
+    return out.save();
+  }
+
+  document.getElementById('extractBtn').addEventListener('click', async function(){
+    const sel = pages.filter(function(p){return p.selected;});
+    if (!sel.length) { U.toast('Selecione ao menos uma página para extrair.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    try {
+      const bytes = await buildPdf(sel);
+      U.downloadBytes(bytes, U.baseName(srcName) + '-extraido.pdf', 'application/pdf');
+    } catch (e) { U.toast('Erro ao extrair: ' + e.message, 'error'); }
+    progressWrap.classList.add('hidden');
+  });
+
+  document.getElementById('saveBtn').addEventListener('click', async function(){
+    if (!pages.length) { U.toast('Não há páginas para salvar.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 30, 'Remontando o PDF…');
+    try {
+      const bytes = await buildPdf(pages);
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, outputFileName(), 'application/pdf');
+      U.toast('PDF salvo com sucesso!');
+    } catch (e) { U.toast('Erro ao salvar: ' + e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

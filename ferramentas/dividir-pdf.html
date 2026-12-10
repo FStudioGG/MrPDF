@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dividir PDF grátis: separe páginas em arquivos | MrPDF</title>
+<meta name="description" content="Divida um PDF em várias páginas, por intervalos personalizados ou a cada N páginas. Grátis e 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/dividir-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Dividir PDF</div>
+    <h1>Dividir PDF</h1>
+    <p>Separe um PDF em vários arquivos: página por página, por intervalos personalizados ou a cada N páginas.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout wide" id="mainLayout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico" id="dzIcon"></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+
+        <div id="fileInfoRow" class="file-row hidden" style="margin-top:16px;">
+          <div class="f-ico"><i data-icon="doc"></i></div>
+          <div class="f-meta"><div class="f-name" id="fName"></div><div class="f-size" id="fMeta"></div></div>
+          <div class="f-actions"><button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar</button></div>
+        </div>
+
+        <div id="pageGridWrap" class="hidden">
+          <div class="page-grid" id="pageGrid" style="margin-top:18px; max-height:360px; overflow:auto;"></div>
+        </div>
+
+        <div id="optionsWrap" class="hidden" style="margin-top:22px;">
+          <div class="field">
+            <label>Como dividir</label>
+            <div class="radio-cards" id="modeCards">
+              <label class="radio-card active" data-mode="each"><input type="radio" name="mode" value="each" checked>Cada página</label>
+              <label class="radio-card" data-mode="range"><input type="radio" name="mode" value="range">Intervalos</label>
+              <label class="radio-card" data-mode="every"><input type="radio" name="mode" value="every">A cada N páginas</label>
+            </div>
+          </div>
+          <div class="field hidden" id="rangeField">
+            <label>Intervalos (ex: 1-3, 5, 8-10)</label>
+            <input type="text" id="rangeInput" placeholder="1-3, 5, 8-10">
+            <p class="hint">Cada grupo separado por vírgula vira um arquivo PDF.</p>
+          </div>
+          <div class="field hidden" id="everyField">
+            <label>Dividir a cada quantas páginas?</label>
+            <input type="number" id="everyInput" value="2" min="1">
+          </div>
+          <button class="btn btn-primary btn-lg btn-block" id="splitBtn">Dividir PDF</button>
+        </div>
+
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+
+        <div class="result-box hidden" id="resultBox">
+          <div class="r-ico"><i data-icon="checkCircle"></i></div>
+          <h3>Pronto!</h3>
+          <p id="resultDesc"></p>
+          <div class="result-actions">
+            <button class="btn btn-primary btn-lg" id="downloadBtn">Baixar</button>
+            <button class="btn btn-secondary" id="resetBtn">Dividir outro arquivo</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <h2>Dicas</h2>
+        <ul class="info-list" id="tipsList">
+          <li>"Cada página" gera um .zip com um PDF por página.</li>
+          <li>"Intervalos" aceita vários grupos, como 1-3, 5, 8-10.</li>
+          <li>Quando o resultado é um único arquivo, o download já é um .pdf.</li>
+        </ul>
+        <div class="privacy-note" style="margin-top:18px;"><i data-icon="shield"></i><span>Processado localmente: seu PDF nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>
+  document.getElementById('dzIcon').innerHTML = window.mrpdfIcon('upload');
+  document.querySelectorAll('#tipsList li').forEach(function(li){
+    li.innerHTML = window.mrpdfIcon('check') + '<span>' + li.textContent + '</span>';
+  });
+  document.querySelectorAll('[data-icon]').forEach(function(el){
+    el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon'));
+  });
+</script>
+<script type="module">
+  import { PDFDocument } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let fileBytes = null, fileName = '', pageCount = 0;
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      const f = files[0];
+      if (!f || !/\.pdf$/i.test(f.name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      fileName = f.name;
+      fileBytes = new Uint8Array(await U.readAsArrayBuffer(f));
+      document.getElementById('fName').textContent = f.name;
+      document.getElementById('fMeta').textContent = U.formatBytes(f.size);
+      show('fileInfoRow', true);
+      dropzone.classList.add('hidden');
+      show('pageGridWrap', true);
+      show('optionsWrap', true);
+      document.getElementById('resultBox').classList.add('hidden');
+      const grid = document.getElementById('pageGrid');
+      grid.innerHTML = '<p>Carregando páginas…</p>';
+      const thumbs = await U.renderPdfThumbnails(fileBytes, { scale: 0.22 });
+      pageCount = thumbs.length;
+      grid.innerHTML = '';
+      thumbs.forEach(function(t){
+        const d = document.createElement('div');
+        d.className = 'page-thumb';
+        d.appendChild(t.canvas);
+        const num = document.createElement('span');
+        num.className = 'pt-num'; num.textContent = (t.pageIndex + 1);
+        d.appendChild(num);
+        grid.appendChild(d);
+      });
+    }
+  });
+
+  document.getElementById('changeFileBtn').addEventListener('click', function(){
+    dropzone.classList.remove('hidden');
+    show('fileInfoRow', false); show('pageGridWrap', false); show('optionsWrap', false);
+    fileBytes = null;
+  });
+
+  document.getElementById('modeCards').addEventListener('click', function(e){
+    const card = e.target.closest('.radio-card'); if (!card) return;
+    document.querySelectorAll('#modeCards .radio-card').forEach(function(c){ c.classList.remove('active'); });
+    card.classList.add('active');
+    const mode = card.dataset.mode;
+    show('rangeField', mode === 'range');
+    show('everyField', mode === 'every');
+  });
+
+  function parseRanges(str, max){
+    const groups = [];
+    str.split(',').forEach(function(part){
+      part = part.trim(); if (!part) return;
+      const m = part.match(/^(\d+)\s*-\s*(\d+)$/);
+      if (m) {
+        const a = Math.max(1, parseInt(m[1])), b = Math.min(max, parseInt(m[2]));
+        const arr = []; for (let i = a; i <= b; i++) arr.push(i - 1);
+        if (arr.length) groups.push(arr);
+      } else if (/^\d+$/.test(part)) {
+        const n = parseInt(part);
+        if (n >= 1 && n <= max) groups.push([n - 1]);
+      }
+    });
+    return groups;
+  }
+
+  document.getElementById('splitBtn').addEventListener('click', async function(){
+    if (!fileBytes) return;
+    const mode = document.querySelector('#modeCards .radio-card.active').dataset.mode;
+    let groups = [];
+    if (mode === 'each') {
+      for (let i = 0; i < pageCount; i++) groups.push([i]);
+    } else if (mode === 'every') {
+      const n = Math.max(1, parseInt(document.getElementById('everyInput').value) || 1);
+      for (let i = 0; i < pageCount; i += n) {
+        const arr = []; for (let j = i; j < Math.min(i + n, pageCount); j++) arr.push(j);
+        groups.push(arr);
+      }
+    } else {
+      groups = parseRanges(document.getElementById('rangeInput').value, pageCount);
+      if (!groups.length) { U.toast('Informe ao menos um intervalo válido.', 'error'); return; }
+    }
+
+    const progressWrap = document.getElementById('progressWrap');
+    progressWrap.classList.remove('hidden');
+    document.getElementById('resultBox').classList.add('hidden');
+    try {
+      const src = await PDFDocument.load(fileBytes, { ignoreEncryption: true });
+      const base = U.baseName(fileName);
+      if (groups.length === 1) {
+        const out = await PDFDocument.create();
+        const pages = await out.copyPages(src, groups[0]);
+        pages.forEach(function(p){ out.addPage(p); });
+        const bytes = await out.save();
+        window.__splitResult = { type: 'pdf', bytes: bytes, filename: base + '-dividido.pdf' };
+        U.setProgress(progressWrap, 100);
+        document.getElementById('resultDesc').textContent = '1 arquivo PDF com ' + groups[0].length + ' página(s).';
+      } else {
+        const zip = new JSZip();
+        for (let i = 0; i < groups.length; i++) {
+          const out = await PDFDocument.create();
+          const pages = await out.copyPages(src, groups[i]);
+          pages.forEach(function(p){ out.addPage(p); });
+          const bytes = await out.save();
+          const label = mode === 'each' ? String(groups[i][0] + 1).padStart(3, '0') : String(i + 1).padStart(2, '0');
+          zip.file(base + '-' + label + '.pdf', bytes);
+          U.setProgress(progressWrap, ((i + 1) / groups.length) * 95, 'Gerando arquivo ' + (i + 1) + ' de ' + groups.length + '…');
+        }
+        const blob = await zip.generateAsync({ type: 'blob' }, function(meta){ U.setProgress(progressWrap, 95 + meta.percent * 0.05); });
+        window.__splitResult = { type: 'zip', blob: blob, filename: base + '-dividido.zip' };
+        document.getElementById('resultDesc').textContent = groups.length + ' arquivos PDF gerados em um .zip.';
+      }
+      U.setProgress(progressWrap, 100);
+      setTimeout(function(){ progressWrap.classList.add('hidden'); document.getElementById('resultBox').classList.remove('hidden'); }, 250);
+    } catch (e) {
+      console.error(e);
+      U.toast('Não foi possível dividir o PDF: ' + e.message, 'error');
+      progressWrap.classList.add('hidden');
+    }
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', function(){
+    const r = window.__splitResult; if (!r) return;
+    if (r.type === 'pdf') U.downloadBytes(r.bytes, r.filename, 'application/pdf');
+    else U.downloadBlob(r.blob, r.filename);
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){
+    document.getElementById('changeFileBtn').click();
+    document.getElementById('resultBox').classList.add('hidden');
+  });
+</script>
+</body>
+</html>

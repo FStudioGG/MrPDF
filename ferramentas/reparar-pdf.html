@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reparar PDF grátis: corrigir arquivo corrompido | MrPDF</title>
+<meta name="description" content="Tente corrigir um PDF corrompido ou com estrutura inválida, com opção de remover páginas em branco e duplicadas. Grátis e no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/reparar-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Reparar PDF</div>
+    <h1>Reparar PDF <span class="badge badge-beta">beta</span></h1>
+    <p>Tenta corrigir PDFs com estrutura inválida (xref quebrado, arquivo truncado) reconstruindo o documento do zero.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="repair"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+
+        <div id="afterLoad" class="hidden">
+          <div class="file-row" style="margin-top:16px;">
+            <div class="f-ico"><i data-icon="doc"></i></div>
+            <div class="f-meta"><div class="f-name" id="fName"></div><div class="f-size" id="fMeta"></div></div>
+            <div class="f-actions"><button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar</button></div>
+          </div>
+
+          <div class="field" style="margin-top:20px;">
+            <label class="switch"><input type="checkbox" id="blankChk"><span class="track"></span> Remover páginas em branco automaticamente</label>
+          </div>
+          <div class="field">
+            <label class="switch"><input type="checkbox" id="dupChk"><span class="track"></span> Remover páginas duplicadas (comparando o texto)</label>
+          </div>
+          <p class="hint" style="margin-bottom:18px;">Essas duas opções são heurísticas e opcionais: desative-as se quiser manter o PDF exatamente como está, apenas reparado.</p>
+
+          <button class="btn btn-primary btn-lg btn-block" id="repairBtn">Reparar PDF</button>
+        </div>
+
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+
+        <div class="result-box hidden" id="resultBox">
+          <div class="r-ico"><i data-icon="checkCircle"></i></div>
+          <h3>PDF reparado com sucesso!</h3>
+          <p id="resultDesc"></p>
+          <div class="result-actions">
+            <button class="btn btn-primary btn-lg" id="downloadBtn">Baixar PDF reparado</button>
+            <button class="btn btn-secondary" id="resetBtn">Reparar outro arquivo</button>
+          </div>
+        </div>
+        <div class="result-box error hidden" id="errorBox">
+          <div class="r-ico"><i data-icon="alert"></i></div>
+          <h3>Não foi possível reparar esse PDF</h3>
+          <p id="errorDesc">O arquivo está danificado demais, ou não é um PDF válido.</p>
+          <div class="result-actions"><button class="btn btn-secondary" id="resetBtn2">Tentar outro arquivo</button></div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <h2>Como funciona</h2>
+        <ul class="info-list">
+          <li><i data-icon="check"></i><span>Lemos o PDF de forma tolerante a erros e remontamos toda a estrutura do arquivo.</span></li>
+          <li><i data-icon="check"></i><span>Isso resolve a maioria dos casos de tabela de referência cruzada corrompida.</span></li>
+          <li><i data-icon="check"></i><span>Corrupção muito grave no conteúdo das páginas pode não ter solução automática.</span></li>
+        </ul>
+        <div class="privacy-note" style="margin-top:18px;"><i data-icon="shield"></i><span>Processado localmente: seu PDF nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>
+  document.querySelectorAll('[data-icon]').forEach(function(el){
+    el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon'));
+  });
+</script>
+<script type="module">
+  import { PDFDocument } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let file = null, fileBytes = null;
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0]) return;
+      file = files[0];
+      fileBytes = new Uint8Array(await U.readAsArrayBuffer(file));
+      document.getElementById('fName').textContent = file.name;
+      document.getElementById('fMeta').textContent = U.formatBytes(file.size);
+      show('afterLoad', true);
+      show('resultBox', false); show('errorBox', false);
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){ show('afterLoad', false); file = null; });
+
+  async function tryLoad(bytes){
+    const attempts = [
+      { parseSpeed: Infinity, throwOnInvalidObject: false, ignoreEncryption: true },
+      { parseSpeed: 100, throwOnInvalidObject: false, ignoreEncryption: true, updateMetadata: false },
+    ];
+    let lastErr;
+    for (const opts of attempts) {
+      try { return await PDFDocument.load(bytes, opts); } catch (e) { lastErr = e; }
+    }
+    throw lastErr;
+  }
+
+  function isBlankCanvas(canvas){
+    const ctx = canvas.getContext('2d');
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let nonWhite = 0;
+    const total = canvas.width * canvas.height;
+    const step = Math.max(1, Math.floor(total / 4000)); // sample for speed
+    let sampled = 0;
+    for (let i = 0; i < data.length; i += 4 * step) {
+      sampled++;
+      if (data[i] < 245 || data[i+1] < 245 || data[i+2] < 245) nonWhite++;
+    }
+    return (nonWhite / sampled) < 0.003;
+  }
+
+  document.getElementById('repairBtn').addEventListener('click', async function(){
+    const progressWrap = document.getElementById('progressWrap');
+    progressWrap.classList.remove('hidden');
+    show('resultBox', false); show('errorBox', false);
+    U.setProgress(progressWrap, 5, 'Analisando arquivo…');
+    try {
+      const src = await tryLoad(fileBytes);
+      const total = src.getPageCount();
+      let keepIndices = Array.from({ length: total }, function(_, i){ return i; });
+      const removeBlank = document.getElementById('blankChk').checked;
+      const removeDup = document.getElementById('dupChk').checked;
+      let removedBlank = 0, removedDup = 0;
+
+      if (removeBlank || removeDup) {
+        const pdfjsLib = await U.loadPdfJs();
+        const pdf = await pdfjsLib.getDocument({ data: fileBytes.slice(0) }).promise;
+        const seenText = new Map();
+        const keep = [];
+        for (let i = 0; i < total; i++) {
+          const page = await pdf.getPage(i + 1);
+          let blank = false, dup = false;
+          if (removeBlank) {
+            const vp = page.getViewport({ scale: 0.25 });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(vp.width));
+            canvas.height = Math.max(1, Math.round(vp.height));
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+            blank = isBlankCanvas(canvas);
+          }
+          if (!blank && removeDup) {
+            const txt = (await page.getTextContent()).items.map(function(t){ return t.str; }).join('').trim();
+            if (txt.length > 3) {
+              if (seenText.has(txt)) dup = true; else seenText.set(txt, i);
+            }
+          }
+          if (blank) removedBlank++; else if (dup) removedDup++; else keep.push(i);
+          U.setProgress(progressWrap, 5 + ((i + 1) / total) * 70, 'Verificando página ' + (i + 1) + ' de ' + total + '…');
+        }
+        keepIndices = keep.length ? keep : keepIndices;
+      }
+
+      U.setProgress(progressWrap, 80, 'Reconstruindo o PDF…');
+      const out = await PDFDocument.create();
+      const pages = await out.copyPages(src, keepIndices);
+      pages.forEach(function(p){ out.addPage(p); });
+      const bytes = await out.save();
+      U.setProgress(progressWrap, 100);
+
+      const parts = [];
+      if (removedBlank) parts.push(removedBlank + ' página(s) em branco removida(s)');
+      if (removedDup) parts.push(removedDup + ' página(s) duplicada(s) removida(s)');
+      document.getElementById('resultDesc').textContent = parts.length
+        ? ('Estrutura corrigida. ' + parts.join(' · ') + '.')
+        : 'Estrutura do arquivo corrigida com sucesso.';
+      window.__repairedBytes = bytes;
+      window.__repairedName = U.baseName(file.name) + '-reparado.pdf';
+      setTimeout(function(){ progressWrap.classList.add('hidden'); show('resultBox', true); }, 250);
+    } catch (e) {
+      console.error(e);
+      progressWrap.classList.add('hidden');
+      document.getElementById('errorDesc').textContent = 'Detalhe técnico: ' + e.message;
+      show('errorBox', true);
+    }
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', function(){
+    if (window.__repairedBytes) U.downloadBytes(window.__repairedBytes, window.__repairedName, 'application/pdf');
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){ document.getElementById('changeFileBtn').click(); });
+  document.getElementById('resetBtn2').addEventListener('click', function(){ document.getElementById('changeFileBtn').click(); show('errorBox', false); });
+</script>
+</body>
+</html>

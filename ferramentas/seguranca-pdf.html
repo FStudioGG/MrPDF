@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proteger ou remover senha de PDF grátis | MrPDF</title>
+<meta name="description" content="Adicione uma senha para proteger seu PDF com criptografia AES-256, ou remova a senha de um PDF protegido. Grátis e no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/seguranca-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Proteger / Remover senha</div>
+    <h1>Proteger ou remover senha de PDF</h1>
+    <p>Adicione uma senha com criptografia AES-256, ou remova a senha de um PDF protegido.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="radio-cards" id="modeCards" style="max-width:500px;margin:0 auto 24px;">
+      <label class="radio-card active" data-v="add"><input type="radio" name="m" checked>Adicionar senha</label>
+      <label class="radio-card" data-v="remove"><input type="radio" name="m">Remover senha</label>
+    </div>
+
+    <div id="dzWrap" class="tool-layout wide">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="lock"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+      <aside class="panel" id="optionsPanel">
+        <div id="addOptions">
+          <h2>Definir senha</h2>
+          <div class="field"><label>Senha</label><input type="password" id="pw1" placeholder="Digite uma senha"></div>
+          <div class="field"><label>Confirmar senha</label><input type="password" id="pw2" placeholder="Repita a senha"></div>
+          <div class="field"><label><input type="checkbox" id="showPw"> Mostrar senhas</label></div>
+          <details style="margin-top:6px;">
+            <summary style="cursor:pointer;font-size:13.5px;color:var(--text-muted);">Permissões avançadas</summary>
+            <div style="margin-top:10px;">
+              <div class="field"><label><input type="checkbox" id="permPrint" checked> Permitir impressão</label></div>
+              <div class="field"><label><input type="checkbox" id="permCopy" checked> Permitir cópia de texto</label></div>
+              <div class="field"><label><input type="checkbox" id="permModify" checked> Permitir edição do conteúdo</label></div>
+            </div>
+          </details>
+        </div>
+        <div id="removeOptions" class="hidden">
+          <h2>Remover senha</h2>
+          <div class="field"><label>Senha atual do arquivo</label><input type="password" id="pwRemove" placeholder="Digite a senha atual"></div>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" id="actionBtn" style="margin-top:10px;">Selecione um arquivo</button>
+        <div class="progress-wrap hidden" id="progressWrap" style="margin-top:14px;">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="privacy-note" style="margin-top:16px;"><i data-icon="shield"></i><span>Processado localmente: sua senha e seu PDF nunca saem do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  import { PDFDocument } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let fileBytes = null, baseName = 'documento', mode = 'add';
+
+  document.getElementById('modeCards').addEventListener('click', function(e){
+    const card = e.target.closest('.radio-card'); if (!card) return;
+    document.querySelectorAll('#modeCards .radio-card').forEach(function(c){ c.classList.remove('active'); });
+    card.classList.add('active'); mode = card.dataset.v;
+    document.getElementById('addOptions').classList.toggle('hidden', mode !== 'add');
+    document.getElementById('removeOptions').classList.toggle('hidden', mode !== 'remove');
+    updateActionBtn();
+  });
+  document.getElementById('showPw').addEventListener('change', function(e){
+    const t = e.target.checked ? 'text' : 'password';
+    document.getElementById('pw1').type = t; document.getElementById('pw2').type = t;
+  });
+
+  function updateActionBtn(){
+    const btn = document.getElementById('actionBtn');
+    if (!fileBytes) { btn.textContent = 'Selecione um arquivo'; btn.disabled = true; return; }
+    btn.disabled = false;
+    btn.textContent = mode === 'add' ? 'Proteger PDF' : 'Remover senha';
+  }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      baseName = U.baseName(files[0].name);
+      fileBytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      U.toast('Arquivo carregado: ' + files[0].name);
+      updateActionBtn();
+    }
+  });
+
+  document.getElementById('actionBtn').addEventListener('click', async function(){
+    if (!fileBytes) return;
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 20, 'Processando…');
+    try {
+      if (mode === 'add') {
+        const pw1 = document.getElementById('pw1').value, pw2 = document.getElementById('pw2').value;
+        if (!pw1) { U.toast('Digite uma senha.', 'error'); throw null; }
+        if (pw1 !== pw2) { U.toast('As senhas não coincidem.', 'error'); throw null; }
+        try {
+          await PDFDocument.load(fileBytes);
+        } catch (e) {
+          if (e && typeof e.message === 'string' && e.message.indexOf('is encrypted') !== -1) {
+            U.toast('Este PDF já possui uma senha. Remova a senha atual antes de definir uma nova.', 'error');
+            throw null;
+          }
+        }
+        const doc = await PDFDocument.load(fileBytes, { ignoreEncryption: true });
+        doc.encrypt({
+          userPassword: pw1,
+          ownerPassword: pw1,
+          permissions: {
+            printing: document.getElementById('permPrint').checked ? 'highResolution' : false,
+            copying: document.getElementById('permCopy').checked,
+            modifying: document.getElementById('permModify').checked,
+          },
+        });
+        const bytes = await doc.save();
+        U.setProgress(progressWrap, 100);
+        U.downloadBytes(bytes, baseName + '-protegido.pdf', 'application/pdf');
+        U.toast('PDF protegido com sucesso!');
+      } else {
+        const pw = document.getElementById('pwRemove').value;
+        if (!pw) { U.toast('Digite a senha atual do arquivo.', 'error'); throw null; }
+        let doc;
+        try {
+          doc = await PDFDocument.load(fileBytes, { password: pw });
+        } catch (e) {
+          U.toast('Senha incorreta ou arquivo não está protegido.', 'error');
+          throw null;
+        }
+        const bytes = await doc.save();
+        U.setProgress(progressWrap, 100);
+        U.downloadBytes(bytes, baseName + '-sem-senha.pdf', 'application/pdf');
+        U.toast('Senha removida com sucesso!');
+      }
+    } catch (e) { if (e) { console.error(e); U.toast('Erro: ' + e.message, 'error'); } }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+
+  updateActionBtn();
+</script>
+</body>
+</html>

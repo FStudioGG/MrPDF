@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converter Markdown em PDF grátis | MrPDF</title>
+<meta name="description" content="Cole texto Markdown ou envie um arquivo .md e converta em PDF formatado, pronto para compartilhar. Grátis e no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/markdown-para-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  #mdInput{ width:100%; min-height:320px; font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+  .md-render{ font-family:Helvetica,Arial,sans-serif; color:#1a1a1a; line-height:1.6; }
+  .md-render h1{ font-size:26px; margin:0 0 14px; } .md-render h2{ font-size:20px; margin:22px 0 10px; } .md-render h3{ font-size:16px; margin:18px 0 8px; }
+  .md-render p{ margin:0 0 12px; } .md-render ul,.md-render ol{ margin:0 0 12px; padding-left:24px; }
+  .md-render code{ background:#f1f3f5; padding:2px 5px; border-radius:4px; font-family:ui-monospace,Consolas,monospace; font-size:0.92em; }
+  .md-render pre{ background:#1e293b; color:#e2e8f0; padding:14px 16px; border-radius:8px; overflow-x:auto; margin:0 0 14px; }
+  .md-render pre code{ background:none; padding:0; color:inherit; }
+  .md-render blockquote{ border-left:4px solid #cbd5e1; margin:0 0 14px; padding:2px 16px; color:#555; }
+  .md-render table{ border-collapse:collapse; width:100%; margin:0 0 14px; }
+  .md-render th,.md-render td{ border:1px solid #d9dde3; padding:6px 10px; text-align:left; }
+  .md-render img{ max-width:100%; }
+  .md-render hr{ border:none; border-top:1px solid #d9dde3; margin:18px 0; }
+  #mdPreviewBox{ border:1.5px solid var(--border); border-radius:12px; padding:22px; max-height:460px; overflow:auto; background:#fff; }
+</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Markdown em PDF</div>
+    <h1>Markdown em PDF</h1>
+    <p>Cole texto Markdown ou envie um arquivo .md e converta em PDF formatado.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout wide">
+      <div class="panel">
+        <div class="field">
+          <label>Markdown</label>
+          <textarea id="mdInput" placeholder="# Título&#10;&#10;Escreva ou cole seu **Markdown** aqui…"></textarea>
+        </div>
+        <label class="btn btn-secondary btn-sm">Enviar arquivo .md<input type="file" id="fileInput" accept=".md,.markdown,.txt" style="display:none;"></label>
+      </div>
+
+      <div class="panel">
+        <h2 style="margin-top:0;">Pré-visualização</h2>
+        <div id="mdPreviewBox"><div class="md-render" id="mdRender"></div></div>
+      </div>
+    </div>
+
+    <div class="panel" style="max-width:1100px;margin:20px auto 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+      <button class="btn btn-primary btn-lg" id="convertBtn">Converter em PDF</button>
+      <span class="hint">O PDF usa o mesmo estilo visual da pré-visualização ao lado.</span>
+    </div>
+    <div class="progress-wrap hidden" id="progressWrap" style="max-width:1100px;margin:14px auto 0;">
+      <div class="progress-bar"><i></i></div>
+      <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script>
+  const U = window.MrPDFUtils;
+  const mdInput = document.getElementById('mdInput');
+  const mdRender = document.getElementById('mdRender');
+
+  function updatePreview(){ mdRender.innerHTML = marked.parse(mdInput.value || ''); }
+  mdInput.addEventListener('input', updatePreview);
+  document.getElementById('fileInput').addEventListener('change', async function(e){
+    if (!e.target.files[0]) return;
+    mdInput.value = await U.readAsText(e.target.files[0]);
+    updatePreview();
+  });
+  mdInput.value = '# Bem-vindo ao MrPDF\n\nEscreva seu documento em **Markdown** e converta em PDF com um clique.\n\n- Suporte a listas\n- Suporte a `código`\n- Suporte a tabelas\n\n> Dica: cole o conteúdo do seu README ou anotações aqui.';
+  updatePreview();
+
+  document.getElementById('convertBtn').addEventListener('click', async function(){
+    if (!mdInput.value.trim()) { U.toast('Escreva ou envie um Markdown primeiro.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 15, 'Renderizando…');
+    const hidden = document.createElement('div');
+    hidden.className = 'md-render';
+    hidden.style.cssText = 'position:fixed; left:-99999px; top:0; width:720px; background:#fff; padding:4px;';
+    hidden.innerHTML = mdRender.innerHTML;
+    document.body.appendChild(hidden);
+    try {
+      const bytes = await U.htmlToPdfBytes(hidden, { pageSize: 'a4' });
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, 'documento.pdf', 'application/pdf');
+      U.toast('PDF gerado com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro ao converter: ' + e.message, 'error'); }
+    document.body.removeChild(hidden);
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

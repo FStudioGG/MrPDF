@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Página não encontrada | MrPDF</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2563EB">
+<link rel="stylesheet" href="assets/css/style.css">
+<style>
+  .err-wrap{ min-height:60vh; display:flex; align-items:center; justify-content:center; text-align:center; padding:60px 20px; }
+  .err-code{ font-size:96px; font-weight:800; color:var(--primary); line-height:1; margin-bottom:8px; }
+  .err-wrap .tool-search{ max-width:460px; margin:28px auto 0; }
+</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="container err-wrap">
+    <div>
+      <div class="err-code">404</div>
+      <h1>Essa página não existe</h1>
+      <p style="color:var(--text-muted);max-width:420px;margin:10px auto 0;">O link pode estar errado ou a página foi movida. Que tal procurar a ferramenta que você precisa?</p>
+      <div class="tool-search">
+        <i data-icon="search"></i>
+        <input type="text" id="toolSearch404" placeholder="Buscar uma ferramenta… (ex: juntar, comprimir, word)" autocomplete="off">
+      </div>
+      <div style="margin-top:28px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+        <a href="index.html" class="btn btn-primary">Ir para a página inicial</a>
+        <a href="index.html#ferramentas" class="btn btn-secondary">Ver todas as ferramentas</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="assets/js/utils.js"></script>
+<script src="assets/js/layout.js"></script>
+<script>
+  document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });
+  var input = document.getElementById('toolSearch404');
+  if (input) {
+    input.addEventListener('keydown', function(e){
+      if (e.key === 'Enter') { window.location.href = 'index.html#ferramentas'; }
+    });
+  }
+</script>
+</body>
+</html>

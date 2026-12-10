@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OCR em PDF grátis: tornar PDF pesquisável | MrPDF</title>
+<meta name="description" content="Reconheça o texto de PDFs digitalizados e gere um PDF pesquisável, com texto selecionável. Grátis e processado 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/ocr-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>#ocrTextPreview{ width:100%; min-height:220px; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / OCR em PDF</div>
+    <h1>OCR em PDF</h1>
+    <p>Reconheça o texto de PDFs digitalizados e gere um PDF pesquisável, com texto selecionável.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="ocr"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+      <aside class="panel">
+        <h2>Configurações</h2>
+        <div class="field">
+          <label>Idioma do documento</label>
+          <select id="langSelect">
+            <option value="por" selected>Português</option>
+            <option value="eng">Inglês</option>
+            <option value="spa">Espanhol</option>
+            <option value="por+eng">Português + Inglês</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Qualidade de reconhecimento</label>
+          <select id="qualitySelect">
+            <option value="2">Padrão (mais rápido)</option>
+            <option value="3" selected>Alta (recomendado)</option>
+            <option value="4">Máxima (mais lento)</option>
+          </select>
+        </div>
+        <div class="privacy-note"><i data-icon="shield"></i><span>Processado localmente: seu PDF nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+
+    <div id="progressPanel" class="panel hidden" style="max-width:600px;margin:0 auto;text-align:center;">
+      <h3 id="progressTitle">Reconhecendo texto…</h3>
+      <p class="hint" id="progressSub" style="margin-bottom:16px;">Isso pode levar alguns instantes, dependendo do tamanho do PDF.</p>
+      <div class="progress-wrap">
+        <div class="progress-bar"><i></i></div>
+        <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+      </div>
+    </div>
+
+    <div id="donePanel" class="hidden tool-layout wide">
+      <div class="panel">
+        <h2 style="margin-top:0;">Texto reconhecido</h2>
+        <textarea id="ocrTextPreview" readonly></textarea>
+      </div>
+      <aside class="panel">
+        <button class="btn btn-primary btn-lg btn-block" id="downloadPdfBtn">Baixar PDF pesquisável</button>
+        <button class="btn btn-secondary btn-block" id="downloadTxtBtn" style="margin-top:10px;">Baixar texto (.txt)</button>
+        <button class="btn btn-secondary btn-block" id="resetBtn" style="margin-top:10px;">Processar outro arquivo</button>
+        <div class="privacy-note" style="margin-top:16px;"><i data-icon="shield"></i><span>Processado localmente: seu PDF nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let baseName = 'documento', finalPdfBytes = null, finalText = '';
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      baseName = U.baseName(files[0].name);
+      const bytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      const lang = document.getElementById('langSelect').value;
+      const scale = parseFloat(document.getElementById('qualitySelect').value);
+      show('dzWrap', false); show('progressPanel', true);
+      const progressWrap = document.querySelector('#progressPanel .progress-wrap');
+      let worker = null;
+      try {
+        document.getElementById('progressSub').textContent = 'Carregando modelo de idioma…';
+        worker = await Tesseract.createWorker(lang);
+        const pdfjsLib = await U.loadPdfJs();
+        const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+        const pagePdfBytesList = [];
+        let allText = '';
+        for (let i = 1; i <= pdf.numPages; i++) {
+          document.getElementById('progressSub').textContent = 'Reconhecendo página ' + i + ' de ' + pdf.numPages + '…';
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: scale });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+          const { data } = await worker.recognize(canvas, {}, { text: true, pdf: true });
+          pagePdfBytesList.push(data.pdf);
+          allText += '----- Página ' + i + ' -----\n' + (data.text || '').trim() + '\n\n';
+          U.setProgress(progressWrap, (i / pdf.numPages) * 92);
+        }
+        document.getElementById('progressSub').textContent = 'Montando PDF final…';
+        const { PDFDocument } = await import('https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js');
+        const finalDoc = await PDFDocument.create();
+        for (const pBytes of pagePdfBytesList) {
+          const src = await PDFDocument.load(pBytes);
+          const copied = await finalDoc.copyPages(src, src.getPageIndices());
+          copied.forEach(function(p){ finalDoc.addPage(p); });
+        }
+        finalPdfBytes = await finalDoc.save();
+        finalText = allText.trim();
+        document.getElementById('ocrTextPreview').value = finalText;
+        U.setProgress(progressWrap, 100);
+        show('progressPanel', false); show('donePanel', true);
+      } catch (e) {
+        console.error(e);
+        U.toast('Erro ao reconhecer o texto: ' + e.message, 'error');
+        show('progressPanel', false); show('dzWrap', true);
+      } finally {
+        if (worker) await worker.terminate();
+      }
+    }
+  });
+
+  document.getElementById('downloadPdfBtn').addEventListener('click', function(){
+    if (finalPdfBytes) U.downloadBytes(finalPdfBytes, baseName + '-ocr.pdf', 'application/pdf');
+  });
+  document.getElementById('downloadTxtBtn').addEventListener('click', function(){
+    U.downloadBlob(new Blob([finalText], { type: 'text/plain' }), baseName + '.txt');
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){ show('donePanel', false); show('dzWrap', true); });
+</script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converter TXT em PDF grátis | MrPDF</title>
+<meta name="description" content="Converta arquivos de texto simples (.txt) em PDF, com fonte, tamanho e margens ajustáveis. Grátis e processado no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/txt-para-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>#txtInput{ width:100%; min-height:360px; font-family:ui-monospace,Consolas,monospace; font-size:13.5px; }</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / TXT em PDF</div>
+    <h1>TXT em PDF</h1>
+    <p>Converta texto simples em um PDF limpo e pronto para compartilhar.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div class="tool-layout wide">
+      <div class="panel">
+        <div class="field">
+          <label>Texto</label>
+          <textarea id="txtInput" placeholder="Cole ou digite o texto aqui…"></textarea>
+        </div>
+        <label class="btn btn-secondary btn-sm">Enviar arquivo .txt<input type="file" id="fileInput" accept=".txt,text/plain" style="display:none;"></label>
+      </div>
+
+      <aside class="panel">
+        <h2>Configurações</h2>
+        <div class="field">
+          <label>Fonte</label>
+          <div class="radio-cards">
+            <label class="radio-card active" data-v="helvetica"><input type="radio" name="f" checked>Normal</label>
+            <label class="radio-card" data-v="courier"><input type="radio" name="f">Monoespaçada</label>
+          </div>
+        </div>
+        <div class="field"><label>Tamanho da fonte</label><div class="slider-row"><input type="range" id="fontSize" min="8" max="20" value="11"><span id="fontSizeVal">11</span></div></div>
+        <div class="field">
+          <label>Tamanho da página</label>
+          <select id="pageSize"><option value="a4">A4</option><option value="letter">Carta (Letter)</option></select>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" id="convertBtn" style="margin-top:10px;">Converter em PDF</button>
+        <div class="progress-wrap hidden" id="progressWrap" style="margin-top:14px;">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="privacy-note" style="margin-top:16px;"><i data-icon="shield"></i><span>Processado localmente: seu texto nunca sai do navegador.</span></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.3/dist/jspdf.umd.min.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script>
+  const U = window.MrPDFUtils;
+  document.getElementById('fontSize').addEventListener('input', function(e){ document.getElementById('fontSizeVal').textContent = e.target.value; });
+  document.getElementById('fileInput').addEventListener('change', async function(e){
+    if (!e.target.files[0]) return;
+    document.getElementById('txtInput').value = await U.readAsText(e.target.files[0]);
+  });
+  document.querySelectorAll('.radio-cards .radio-card').forEach(function(c){
+    c.addEventListener('click', function(){ c.parentElement.querySelectorAll('.radio-card').forEach(function(x){ x.classList.remove('active'); }); c.classList.add('active'); });
+  });
+
+  document.getElementById('convertBtn').addEventListener('click', function(){
+    const text = document.getElementById('txtInput').value;
+    if (!text.trim()) { U.toast('Digite ou envie um texto primeiro.', 'error'); return; }
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 20, 'Gerando PDF…');
+    try {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF('p', 'pt', document.getElementById('pageSize').value);
+      const font = document.querySelector('.radio-cards .radio-card.active').dataset.v;
+      const size = parseFloat(document.getElementById('fontSize').value);
+      doc.setFont(font); doc.setFontSize(size);
+      const margin = 50;
+      const pageW = doc.internal.pageSize.getWidth(), pageH = doc.internal.pageSize.getHeight();
+      const usableW = pageW - margin * 2;
+      const lineH = size * 1.32;
+      let y = margin;
+      const paragraphs = text.split('\n');
+      paragraphs.forEach(function(para){
+        const lines = para.length ? doc.splitTextToSize(para, usableW) : [''];
+        lines.forEach(function(line){
+          if (y > pageH - margin) { doc.addPage(); y = margin; }
+          doc.text(line, margin, y);
+          y += lineH;
+        });
+      });
+      U.setProgress(progressWrap, 100);
+      const bytes = doc.output('arraybuffer');
+      U.downloadBytes(new Uint8Array(bytes), 'documento.pdf', 'application/pdf');
+      U.toast('PDF gerado com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro ao converter: ' + e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

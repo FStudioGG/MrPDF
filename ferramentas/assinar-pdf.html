@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Assinar PDF online grátis | MrPDF</title>
+<meta name="description" content="Desenhe, digite ou envie sua assinatura e posicione no seu PDF. Adicione também data e nome. Grátis e 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/assinar-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Assinar PDF</div>
+    <h1>Assinar PDF</h1>
+    <p>Desenhe, digite ou envie sua assinatura e posicione no documento. Adicione também data e nome.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="sign"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+    </div>
+
+    <div id="editorWrap" class="hidden" style="max-width:1280px; margin-inline:auto;">
+      <div class="editor-toolbar" id="toolbar">
+        <button class="btn btn-primary" id="addSignBtn"><i data-icon="sign"></i> Assinatura</button>
+        <button class="btn btn-secondary" id="addDateBtn">Inserir data</button>
+        <button class="btn btn-secondary" id="addNameBtn">Inserir nome</button>
+        <span style="flex:1;"></span>
+        <button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar arquivo</button>
+      </div>
+
+      <div class="editor-shell">
+        <div class="thumb-strip" id="thumbStrip"></div>
+        <div>
+          <div class="canvas-wrap" id="canvasWrap"></div>
+          <div class="hint" style="text-align:center;margin-top:10px;">Arraste os elementos para posicioná-los. Use a alça para redimensionar.</div>
+        </div>
+        <aside class="panel props-panel" id="propsPanel">
+          <div class="props-empty">Clique em "Assinatura", "Inserir data" ou "Inserir nome" para adicionar à página atual.</div>
+        </aside>
+      </div>
+
+      <div class="panel" style="margin-top:20px; display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-lg" id="saveBtn">Salvar e baixar PDF</button>
+        <span class="hint">Navegue pelas páginas na coluna esquerda para assinar em mais de um local.</span>
+      </div>
+      <div class="progress-wrap hidden" id="progressWrap">
+        <div class="progress-bar"><i></i></div>
+        <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  import { PDFDocument, StandardFonts, rgb } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  const canvasWrap = document.getElementById('canvasWrap');
+  const propsPanel = document.getElementById('propsPanel');
+
+  let srcBytes = null, srcName = '', pdfPages = [];
+  let pagesEls = [];
+  let currentPage = 0, scale = 1, selectedEl = null;
+  let savedSignature = null; // dataURL of last-drawn/typed/uploaded signature, reused on repeat clicks
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+  function uid(){ return U.uid(); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      srcName = files[0].name;
+      srcBytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      show('dzWrap', false); show('editorWrap', true);
+      pdfPages = await U.renderPdfThumbnails(srcBytes, { scale: 0.26 });
+      pagesEls = pdfPages.map(function(){ return []; });
+      renderThumbStrip();
+      await openPage(0);
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){ show('editorWrap', false); show('dzWrap', true); });
+
+  function renderThumbStrip(){
+    const strip = document.getElementById('thumbStrip'); strip.innerHTML = '';
+    pdfPages.forEach(function(t, i){
+      const d = document.createElement('div'); d.className = 'page-thumb' + (i === currentPage ? ' current' : '');
+      const img = document.createElement('canvas'); img.width = t.canvas.width; img.height = t.canvas.height;
+      img.getContext('2d').drawImage(t.canvas, 0, 0);
+      d.appendChild(img);
+      const num = document.createElement('span'); num.className = 'pt-num'; num.textContent = i + 1; d.appendChild(num);
+      d.addEventListener('click', function(){ openPage(i); });
+      strip.appendChild(d);
+    });
+  }
+
+  async function openPage(i){
+    currentPage = i; renderThumbStrip();
+    const pdfjsLib = await U.loadPdfJs();
+    const pdf = await pdfjsLib.getDocument({ data: srcBytes.slice(0) }).promise;
+    const page = await pdf.getPage(i + 1);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const targetWidthPx = Math.min(720, canvasWrap.parentElement.clientWidth || 720);
+    scale = targetWidthPx / baseViewport.width;
+    const viewport = page.getViewport({ scale: scale });
+    canvasWrap.innerHTML = '';
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width; canvas.height = viewport.height;
+    canvasWrap.style.width = viewport.width + 'px'; canvasWrap.style.height = viewport.height + 'px';
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+    canvasWrap.appendChild(canvas);
+    canvasWrap.dataset.pageW = baseViewport.width; canvasWrap.dataset.pageH = baseViewport.height;
+    selectedEl = null; renderElements();
+  }
+
+  function ptToCss(x, y, w, h){
+    const pageH = parseFloat(canvasWrap.dataset.pageH);
+    return { left: x * scale, top: (pageH - y - h) * scale, width: w * scale, height: h * scale };
+  }
+  function cssToPt(leftPx, topPx, wPx, hPx){
+    const pageH = parseFloat(canvasWrap.dataset.pageH);
+    const w = wPx / scale, h = hPx / scale;
+    return { x: leftPx / scale, y: pageH - (topPx / scale) - h, w: w, h: h };
+  }
+  function centerBox(w, h){
+    const pageW = parseFloat(canvasWrap.dataset.pageW), pageH = parseFloat(canvasWrap.dataset.pageH);
+    return { x: (pageW - w) / 2, y: (pageH - h) / 2, w: w, h: h };
+  }
+
+  function renderElements(){
+    canvasWrap.querySelectorAll('.editor-el').forEach(function(e){ e.remove(); });
+    pagesEls[currentPage].forEach(mountElement);
+  }
+
+  function mountElement(el){
+    const d = document.createElement('div'); d.className = 'editor-el'; d.dataset.type = el.type; d.dataset.id = el.id;
+    const pos = ptToCss(el.x, el.y, el.w, el.h);
+    Object.assign(d.style, { left: pos.left+'px', top: pos.top+'px', width: pos.width+'px', height: pos.height+'px' });
+    if (el.type === 'image') {
+      const img = document.createElement('img'); img.src = el.src; img.style.width = '100%'; img.style.height = '100%'; img.style.pointerEvents = 'none';
+      d.appendChild(img);
+    } else {
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.fontSize = (el.size*scale)+'px'; d.style.color = '#111827'; d.style.fontFamily = 'Helvetica,Arial,sans-serif';
+      d.textContent = el.text;
+    }
+    const handle = document.createElement('div'); handle.className = 'el-resize'; d.appendChild(handle);
+    canvasWrap.appendChild(d);
+    d.addEventListener('mousedown', function(e){
+      if (e.target === handle) return;
+      e.preventDefault(); selectEl(el);
+      const sx = e.clientX, sy = e.clientY, ol = parseFloat(d.style.left), ot = parseFloat(d.style.top);
+      function mv(ev){ d.style.left = (ol+ev.clientX-sx)+'px'; d.style.top = (ot+ev.clientY-sy)+'px'; }
+      function up(){ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); const p = cssToPt(parseFloat(d.style.left), parseFloat(d.style.top), parseFloat(d.style.width), parseFloat(d.style.height)); el.x=p.x; el.y=p.y; }
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    });
+    handle.addEventListener('mousedown', function(e){
+      e.preventDefault(); e.stopPropagation(); selectEl(el);
+      const sx = e.clientX, sy = e.clientY, ow = parseFloat(d.style.width), oh = parseFloat(d.style.height);
+      function mv(ev){ d.style.width = Math.max(20, ow+ev.clientX-sx)+'px'; d.style.height = Math.max(14, oh+ev.clientY-sy)+'px'; if (el.type==='text') d.style.fontSize = (Math.max(14, oh+ev.clientY-sy) * 0.7)+'px'; }
+      function up(){ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up);
+        const p = cssToPt(parseFloat(d.style.left), parseFloat(d.style.top), parseFloat(d.style.width), parseFloat(d.style.height));
+        el.w=p.w; el.h=p.h; el.y=p.y; if (el.type==='text') el.size = p.h*0.7;
+      }
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    });
+  }
+
+  function selectEl(el){
+    selectedEl = el;
+    canvasWrap.querySelectorAll('.editor-el').forEach(function(d){ d.classList.toggle('selected', d.dataset.id===el.id); });
+    renderProps();
+  }
+  function renderProps(){
+    if (!selectedEl) { propsPanel.innerHTML = '<div class="props-empty">Clique em "Assinatura", "Inserir data" ou "Inserir nome" para adicionar à página atual.</div>'; return; }
+    const el = selectedEl;
+    let html = '<div class="panel-title-row"><h2 style="margin:0;">Propriedades</h2><button class="btn btn-icon btn-ghost" id="delElBtn">'+window.mrpdfIcon('trash')+'</button></div>';
+    if (el.type === 'text') html += '<div class="field"><label>Texto</label><input type="text" id="pText" value="'+U.escapeHtml(el.text)+'"></div>';
+    html += '<button class="btn btn-sm btn-secondary btn-block" id="applyAllBtn" style="margin-top:10px;">Copiar para todas as páginas</button>';
+    propsPanel.innerHTML = html;
+    if (document.getElementById('pText')) document.getElementById('pText').addEventListener('input', function(e){ el.text = e.target.value; renderElements(); selectEl(el); });
+    document.getElementById('delElBtn').addEventListener('click', function(){ pagesEls[currentPage] = pagesEls[currentPage].filter(function(x){ return x.id!==el.id; }); selectedEl=null; renderElements(); renderProps(); });
+    document.getElementById('applyAllBtn').addEventListener('click', function(){
+      for (let i=0;i<pagesEls.length;i++){ if (i===currentPage) continue; pagesEls[i].push(Object.assign({}, el, { id: uid() })); }
+      U.toast('Elemento copiado para todas as páginas.');
+    });
+  }
+
+  function addEl(el){ pagesEls[currentPage].push(el); renderElements(); selectEl(el); }
+
+  document.getElementById('addSignBtn').addEventListener('click', function(){ openSignModal(); });
+  document.getElementById('addDateBtn').addEventListener('click', function(){
+    const today = new Date().toLocaleDateString('pt-BR');
+    const box = centerBox(140, 22);
+    addEl({ id: uid(), type: 'text', x: box.x, y: box.y, w: 140, h: 22, text: today, size: 15 });
+  });
+  document.getElementById('addNameBtn').addEventListener('click', function(){
+    const name = prompt('Digite o nome:', ''); if (!name) return;
+    const box = centerBox(180, 24);
+    addEl({ id: uid(), type: 'text', x: box.x, y: box.y, w: 180, h: 24, text: name, size: 16 });
+  });
+
+  function openSignModal(){
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:200;';
+    wrap.innerHTML = '<div class="panel" style="width:min(480px,92vw);background:var(--bg-elevated);">' +
+      '<h2>Sua assinatura</h2>' +
+      '<div class="radio-cards" id="sigTabs" style="margin-bottom:14px;">' +
+        '<label class="radio-card active" data-v="draw"><input type="radio" name="st" checked>Desenhar</label>' +
+        '<label class="radio-card" data-v="type"><input type="radio" name="st">Digitar</label>' +
+        '<label class="radio-card" data-v="upload"><input type="radio" name="st">Enviar</label>' +
+      '</div>' +
+      '<div id="sigDraw"><div class="sig-pad-wrap"><canvas id="sigCanvas" width="420" height="160"></canvas></div>' +
+        '<button class="btn btn-sm btn-secondary" id="sigClear" style="margin-top:8px;">Limpar</button></div>' +
+      '<div id="sigType" class="hidden"><div class="field"><label>Digite seu nome</label><input type="text" id="sigTypeInput" style="font-family:&quot;Segoe Script&quot;,&quot;Brush Script MT&quot;,&quot;Bradley Hand&quot;,cursive;font-size:28px;"></div></div>' +
+      '<div id="sigUpload" class="hidden"><div class="field"><label>Imagem da assinatura (PNG com fundo transparente, se possível)</label><input type="file" id="sigUploadInput" accept="image/png,image/jpeg"></div></div>' +
+      '<div class="flex gap-8" style="margin-top:14px;justify-content:flex-end;">' +
+      '<button class="btn btn-secondary" id="sigCancel">Cancelar</button>' +
+      '<button class="btn btn-primary" id="sigOk">Inserir</button></div></div>';
+    document.body.appendChild(wrap);
+
+    wrap.querySelector('#sigTabs').addEventListener('click', function(e){
+      const card = e.target.closest('.radio-card'); if (!card) return;
+      wrap.querySelectorAll('#sigTabs .radio-card').forEach(function(c){ c.classList.remove('active'); }); card.classList.add('active');
+      ['sigDraw','sigType','sigUpload'].forEach(function(id){ wrap.querySelector('#'+id).classList.toggle('hidden', ('sig'+card.dataset.v.charAt(0).toUpperCase()+card.dataset.v.slice(1)) !== id); });
+    });
+
+    const canvas = wrap.querySelector('#sigCanvas'); const ctx = canvas.getContext('2d');
+    ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.strokeStyle = '#111827';
+    let drawing=false, last=null;
+    function pos(e){ const r=canvas.getBoundingClientRect(); const t=e.touches?e.touches[0]:e; return { x:(t.clientX-r.left)*(canvas.width/r.width), y:(t.clientY-r.top)*(canvas.height/r.height) }; }
+    function start(e){ drawing=true; last=pos(e); }
+    function move(e){ if(!drawing) return; e.preventDefault(); const p=pos(e); ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); ctx.stroke(); last=p; }
+    function end(){ drawing=false; }
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); window.addEventListener('mouseup', end);
+    canvas.addEventListener('touchstart', start); canvas.addEventListener('touchmove', move); canvas.addEventListener('touchend', end);
+    wrap.querySelector('#sigClear').addEventListener('click', function(){ ctx.clearRect(0,0,canvas.width,canvas.height); });
+    wrap.querySelector('#sigCancel').addEventListener('click', function(){ wrap.remove(); });
+    wrap.querySelector('#sigOk').addEventListener('click', function(){
+      const mode = wrap.querySelector('#sigTabs .radio-card.active').dataset.v;
+      if (mode === 'draw') {
+        const url = canvas.toDataURL('image/png');
+        const box = centerBox(180, 68);
+        addEl({ id: uid(), type: 'image', x: box.x, y: box.y, w: 180, h: 68, src: url });
+        wrap.remove();
+      } else if (mode === 'type') {
+        const name = wrap.querySelector('#sigTypeInput').value.trim();
+        if (!name) { U.toast('Digite seu nome.', 'error'); return; }
+        const fontFamily = '"Segoe Script", "Brush Script MT", "Bradley Hand", cursive';
+        const padding = 20;
+        const maxWidth = 900;
+        const tc = document.createElement('canvas'); const tctx = tc.getContext('2d');
+        let fontSize = 64;
+        tctx.font = fontSize + 'px ' + fontFamily;
+        let textWidth = tctx.measureText(name).width;
+        if (textWidth + padding * 2 > maxWidth) {
+          fontSize = Math.max(22, Math.floor(fontSize * (maxWidth - padding * 2) / textWidth));
+          tctx.font = fontSize + 'px ' + fontFamily;
+          textWidth = tctx.measureText(name).width;
+        }
+        tc.width = Math.min(maxWidth, Math.round(textWidth + padding * 2));
+        tc.height = Math.round(fontSize * 2.1);
+        tctx.font = fontSize + 'px ' + fontFamily; tctx.fillStyle = '#111827'; tctx.textBaseline = 'middle';
+        tctx.fillText(name, padding, tc.height / 2);
+        const boxW = Math.min(280, Math.max(160, 70 + name.length * 11));
+        const boxH = Math.round(boxW * (tc.height / tc.width));
+        const box = centerBox(boxW, boxH);
+        addEl({ id: uid(), type: 'image', x: box.x, y: box.y, w: boxW, h: boxH, src: tc.toDataURL('image/png') });
+        wrap.remove();
+      } else {
+        const file = wrap.querySelector('#sigUploadInput').files[0];
+        if (!file) { U.toast('Selecione uma imagem.', 'error'); return; }
+        U.readAsDataURL(file).then(function(url){
+          const img = new Image(); img.onload = function(){
+            const ratio = img.naturalWidth/img.naturalHeight; const w = 180, h = w/ratio;
+            const box = centerBox(w, h);
+            addEl({ id: uid(), type: 'image', x: box.x, y: box.y, w: w, h: h, src: url });
+            wrap.remove();
+          };
+          img.src = url;
+        });
+      }
+    });
+  }
+
+  document.getElementById('saveBtn').addEventListener('click', async function(){
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 10, 'Preparando…');
+    try {
+      const doc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const pages = doc.getPages();
+      for (let i=0;i<pagesEls.length;i++){
+        const page = pages[i]; if (!page) continue;
+        for (const el of pagesEls[i]) {
+          if (el.type === 'image') {
+            const bytes = dataUrlToBytes(el.src);
+            const img = el.src.includes('image/png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+            page.drawImage(img, { x: el.x, y: el.y, width: el.w, height: el.h });
+          } else {
+            page.drawText(el.text, { x: el.x, y: el.y, size: el.size, font: font, color: rgb(0.07,0.09,0.15) });
+          }
+        }
+        U.setProgress(progressWrap, 10 + ((i+1)/pagesEls.length)*80);
+      }
+      const bytes = await doc.save();
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, U.baseName(srcName)+'-assinado.pdf', 'application/pdf');
+      U.toast('PDF assinado com sucesso!');
+    } catch(e) { console.error(e); U.toast('Erro ao salvar: '+e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+
+  function dataUrlToBytes(dataUrl){ const base64=dataUrl.split(',')[1]; const bin=atob(base64); const bytes=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); return bytes; }
+</script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converter Excel em PDF grátis | MrPDF</title>
+<meta name="description" content="Converta planilhas Excel (.xlsx, .csv) em PDF, uma página por aba. Grátis e processado 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/excel-para-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .xls-render table{ border-collapse:collapse; font-family:Helvetica,Arial,sans-serif; font-size:12.5px; }
+  .xls-render table td, .xls-render table th{ border:1px solid #c9ced6; padding:5px 9px; white-space:nowrap; }
+  .xls-render table tr:first-child td{ background:#f1f3f5; font-weight:700; }
+  #previewBox{ border:1.5px solid var(--border); border-radius:12px; padding:18px; max-height:460px; overflow:auto; background:#fff; }
+  .sheet-tabs{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+  .sheet-tabs button{ padding:6px 14px; border-radius:var(--radius-pill); border:1.5px solid var(--border); background:var(--bg-elevated); cursor:pointer; font-size:13px; }
+  .sheet-tabs button.active{ background:var(--accent); color:#fff; border-color:var(--accent); }
+</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Excel em PDF</div>
+    <h1>Excel em PDF</h1>
+    <p>Converta planilhas (.xlsx, .xls, .csv) em PDF, uma página por aba.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="sheet"></i></div>
+          <h3>Arraste uma planilha aqui</h3>
+          <p>.xlsx, .xls ou .csv (ou clique para selecionar)</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept=".xlsx,.xls,.csv">
+        </div>
+      </div>
+    </div>
+
+    <div id="resultWrap" class="hidden tool-layout wide">
+      <div class="panel">
+        <h2 style="margin-top:0;">Pré-visualização</h2>
+        <div class="sheet-tabs" id="sheetTabs"></div>
+        <div id="previewBox"><div class="xls-render" id="xlsRender"></div></div>
+      </div>
+      <aside class="panel">
+        <div class="field"><label>Orientação</label>
+          <div class="radio-cards">
+            <label class="radio-card" data-v="p"><input type="radio" name="o">Retrato</label>
+            <label class="radio-card active" data-v="l"><input type="radio" name="o" checked>Paisagem</label>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" id="convertBtn" style="margin-top:6px;">Converter em PDF</button>
+        <button class="btn btn-secondary btn-block" id="resetBtn" style="margin-top:10px;">Converter outro arquivo</button>
+        <div class="progress-wrap hidden" id="progressWrap" style="margin-top:14px;">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="privacy-note" style="margin-top:16px;"><i data-icon="shield"></i><span>Processado localmente: sua planilha nunca sai do navegador.</span></div>
+        <p class="hint" style="margin-top:12px;">Cada aba da planilha vira uma ou mais páginas no PDF.</p>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script>
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let baseName = 'planilha', workbook = null;
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: '.xlsx,.xls,.csv', multiple: false,
+    onFiles: async function(files){
+      const f = files[0];
+      if (!f || !/\.(xlsx|xls|csv)$/i.test(f.name)) { U.toast('Selecione um arquivo .xlsx, .xls ou .csv.', 'error'); return; }
+      baseName = U.baseName(f.name);
+      const buf = await U.readAsArrayBuffer(f);
+      try {
+        workbook = XLSX.read(buf, { type: 'array' });
+        renderTabs(); renderSheet(workbook.SheetNames[0]);
+        show('dzWrap', false); show('resultWrap', true);
+      } catch (e) { console.error(e); U.toast('Erro ao ler a planilha: ' + e.message, 'error'); }
+    }
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){ show('resultWrap', false); show('dzWrap', true); });
+  document.querySelectorAll('.radio-cards .radio-card').forEach(function(c){
+    c.addEventListener('click', function(){ c.parentElement.querySelectorAll('.radio-card').forEach(function(x){ x.classList.remove('active'); }); c.classList.add('active'); });
+  });
+
+  function renderTabs(){
+    const tabs = document.getElementById('sheetTabs'); tabs.innerHTML = '';
+    workbook.SheetNames.forEach(function(name, i){
+      const b = document.createElement('button'); b.textContent = name; if (i === 0) b.classList.add('active');
+      b.addEventListener('click', function(){ tabs.querySelectorAll('button').forEach(function(x){ x.classList.remove('active'); }); b.classList.add('active'); renderSheet(name); });
+      tabs.appendChild(b);
+    });
+  }
+  function renderSheet(name){
+    document.getElementById('xlsRender').innerHTML = XLSX.utils.sheet_to_html(workbook.Sheets[name], { header: '', footer: '' });
+  }
+
+  document.getElementById('convertBtn').addEventListener('click', async function(){
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 8, 'Gerando PDF…');
+    try {
+      const orient = document.querySelector('.radio-cards .radio-card.active').dataset.v;
+      const sheetPdfBytesList = [];
+      for (let s = 0; s < workbook.SheetNames.length; s++) {
+        const name = workbook.SheetNames[s];
+        const hidden = document.createElement('div');
+        hidden.className = 'xls-render';
+        hidden.style.cssText = 'position:fixed; left:-99999px; top:0; background:#fff; padding:10px;';
+        hidden.innerHTML = '<h3 style="font-family:Helvetica,Arial,sans-serif;margin:0 0 10px;">' + U.escapeHtml(name) + '</h3>' + XLSX.utils.sheet_to_html(workbook.Sheets[name], { header: '', footer: '' });
+        document.body.appendChild(hidden);
+        const bytes = await U.htmlToPdfBytes(hidden, { pageSize: 'a4', orientation: orient, windowWidth: 1000, scale: 0.75 });
+        document.body.removeChild(hidden);
+        sheetPdfBytesList.push(bytes);
+        U.setProgress(progressWrap, 8 + ((s + 1) / workbook.SheetNames.length) * 70);
+      }
+      U.setProgress(progressWrap, 85, 'Combinando páginas…');
+      const { PDFDocument } = await import('https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js');
+      const finalDoc = await PDFDocument.create();
+      for (const bytes of sheetPdfBytesList) {
+        const src = await PDFDocument.load(bytes);
+        const copied = await finalDoc.copyPages(src, src.getPageIndices());
+        copied.forEach(function(p){ finalDoc.addPage(p); });
+      }
+      const finalBytes = await finalDoc.save();
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(finalBytes, baseName + '.pdf', 'application/pdf');
+      U.toast('PDF gerado com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro ao converter: ' + e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

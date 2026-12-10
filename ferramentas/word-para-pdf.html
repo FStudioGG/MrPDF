@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converter Word em PDF grátis | MrPDF</title>
+<meta name="description" content="Converta arquivos Word (.docx) em PDF mantendo texto, títulos, listas e imagens. Grátis e processado 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/word-para-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .doc-render{ font-family:Georgia,'Times New Roman',serif; color:#1a1a1a; line-height:1.55; }
+  .doc-render h1{ font-size:24px; margin:0 0 14px; } .doc-render h2{ font-size:19px; margin:20px 0 10px; } .doc-render h3{ font-size:15px; margin:16px 0 8px; }
+  .doc-render p{ margin:0 0 11px; } .doc-render ul,.doc-render ol{ margin:0 0 11px; padding-left:24px; }
+  .doc-render img{ max-width:100%; }
+  .doc-render table{ border-collapse:collapse; width:100%; margin:0 0 14px; }
+  .doc-render th,.doc-render td{ border:1px solid #d9dde3; padding:6px 10px; }
+  #previewBox{ border:1.5px solid var(--border); border-radius:12px; padding:26px; max-height:480px; overflow:auto; background:#fff; }
+</style>
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Word em PDF</div>
+    <h1>Word em PDF</h1>
+    <p>Converta documentos .docx em PDF, mantendo texto, títulos, listas e imagens.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="doc"></i></div>
+          <h3>Arraste um arquivo .docx aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+        </div>
+      </div>
+    </div>
+
+    <div id="resultWrap" class="hidden tool-layout wide">
+      <div class="panel">
+        <h2 style="margin-top:0;">Pré-visualização</h2>
+        <div id="previewBox"><div class="doc-render" id="docRender"></div></div>
+      </div>
+      <aside class="panel">
+        <button class="btn btn-primary btn-lg btn-block" id="convertBtn">Converter em PDF</button>
+        <button class="btn btn-secondary btn-block" id="resetBtn" style="margin-top:10px;">Converter outro arquivo</button>
+        <div class="progress-wrap hidden" id="progressWrap" style="margin-top:14px;">
+          <div class="progress-bar"><i></i></div>
+          <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+        </div>
+        <div class="privacy-note" style="margin-top:16px;"><i data-icon="shield"></i><span>Processado localmente: seu documento nunca sai do navegador.</span></div>
+        <p class="hint" style="margin-top:12px;">Formatações muito específicas do Word podem variar levemente no PDF final.</p>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script>
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  let baseName = 'documento';
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+
+  U.setupDropzone(dropzone, {
+    accept: '.docx', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.docx$/i.test(files[0].name)) { U.toast('Selecione um arquivo .docx.', 'error'); return; }
+      baseName = U.baseName(files[0].name);
+      const arrayBuffer = await U.readAsArrayBuffer(files[0]);
+      try {
+        const result = await mammoth.convertToHtml({ arrayBuffer: arrayBuffer });
+        document.getElementById('docRender').innerHTML = result.value;
+        show('dzWrap', false); show('resultWrap', true);
+      } catch (e) { console.error(e); U.toast('Erro ao ler o arquivo: ' + e.message, 'error'); }
+    }
+  });
+  document.getElementById('resetBtn').addEventListener('click', function(){ show('resultWrap', false); show('dzWrap', true); });
+
+  document.getElementById('convertBtn').addEventListener('click', async function(){
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 15, 'Gerando PDF…');
+    const hidden = document.createElement('div');
+    hidden.className = 'doc-render';
+    hidden.style.cssText = 'position:fixed; left:-99999px; top:0; width:720px; background:#fff; padding:4px;';
+    hidden.innerHTML = document.getElementById('docRender').innerHTML;
+    document.body.appendChild(hidden);
+    try {
+      const bytes = await U.htmlToPdfBytes(hidden, { pageSize: 'a4' });
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, baseName + '.pdf', 'application/pdf');
+      U.toast('PDF gerado com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro ao converter: ' + e.message, 'error'); }
+    document.body.removeChild(hidden);
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+</script>
+</body>
+</html>

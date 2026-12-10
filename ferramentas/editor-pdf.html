@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Editor de PDF grátis: texto, imagens, formas e mais | MrPDF</title>
+<meta name="description" content="Adicione texto, imagens, formas, destaques, carimbos e QR Code diretamente nas páginas do seu PDF. Grátis e 100% no navegador.">
+<link rel="canonical" href="https://mrpdf.app/ferramentas/editor-pdf.html">
+<link rel="icon" href="../assets/img/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+<script>window.MRPDF_BASE='../';</script>
+<header class="site-header" id="site-header"></header>
+
+<main>
+  <div class="tool-page-hero container">
+    <div class="tool-breadcrumb"><a href="../index.html">Início</a> / <a href="../index.html#ferramentas">Ferramentas</a> / Editor de PDF</div>
+    <h1>Editor de PDF</h1>
+    <p>Adicione texto, imagens, formas, destaques, carimbos e QR Code diretamente nas páginas.</p>
+  </div>
+
+  <div class="tool-workspace container">
+    <div id="dzWrap" class="tool-layout">
+      <div class="panel">
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dz-ico"><i data-icon="editor"></i></div>
+          <h3>Arraste um PDF aqui</h3>
+          <p>ou clique para selecionar um arquivo</p>
+          <span class="btn btn-secondary">Escolher arquivo</span>
+          <input type="file" accept="application/pdf,.pdf">
+        </div>
+      </div>
+    </div>
+
+    <div id="editorWrap" class="hidden" style="max-width:1280px; margin-inline:auto;">
+      <div class="editor-toolbar" id="toolbar">
+        <button class="btn btn-secondary" data-tool="text"><i data-icon="editor"></i> Texto</button>
+        <button class="btn btn-secondary" data-tool="image"><i data-icon="image"></i> Imagem</button>
+        <button class="btn btn-secondary" data-tool="sign"><i data-icon="sign"></i> Assinatura</button>
+        <button class="btn btn-secondary" data-tool="rect"><i data-icon="organize"></i> Retângulo</button>
+        <button class="btn btn-secondary" data-tool="ellipse">○ Elipse</button>
+        <button class="btn btn-secondary" data-tool="line">／ Linha</button>
+        <button class="btn btn-secondary" data-tool="highlight"><i data-icon="watermark"></i> Destaque</button>
+        <button class="btn btn-secondary" data-tool="stamp"><i data-icon="stamp"></i> Carimbo</button>
+        <button class="btn btn-secondary" data-tool="qr">▦ QR Code</button>
+        <span style="flex:1;"></span>
+        <button class="btn btn-sm btn-secondary" id="changeFileBtn">Trocar arquivo</button>
+      </div>
+
+      <div class="editor-shell">
+        <div class="thumb-strip" id="thumbStrip"></div>
+
+        <div>
+          <div class="canvas-wrap" id="canvasWrap"></div>
+          <div class="hint" style="text-align:center;margin-top:10px;" id="toolHint">Selecione uma ferramenta acima e clique (ou clique-arraste) na página.</div>
+        </div>
+
+        <aside class="panel props-panel" id="propsPanel">
+          <div class="props-empty">Selecione um elemento na página<br>para editar suas propriedades,<br>ou escolha uma ferramenta acima.</div>
+        </aside>
+      </div>
+
+      <div class="panel" style="margin-top:20px; display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-lg" id="saveBtn">Salvar e baixar PDF</button>
+        <span class="hint">As alterações desta página são aplicadas a todas as páginas editadas ao salvar.</span>
+      </div>
+      <div class="progress-wrap hidden" id="progressWrap">
+        <div class="progress-bar"><i></i></div>
+        <div class="progress-label"><span class="txt">Processando…</span><span class="pct">0%</span></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="site-footer" id="site-footer"></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.12.3/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.1/qrcode.js"></script>
+<script src="../assets/js/utils.js"></script>
+<script src="../assets/js/layout.js"></script>
+<script>document.querySelectorAll('[data-icon]').forEach(function(el){ el.outerHTML = window.mrpdfIcon(el.getAttribute('data-icon')); });</script>
+<script type="module">
+  import { PDFDocument, StandardFonts, rgb, degrees } from 'https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.esm.min.js';
+  const U = window.MrPDFUtils;
+  const dropzone = document.getElementById('dropzone');
+  const canvasWrap = document.getElementById('canvasWrap');
+  const propsPanel = document.getElementById('propsPanel');
+  const toolHint = document.getElementById('toolHint');
+
+  let srcBytes = null, srcName = '', pdfPages = []; // {width,height,canvas}
+  let pagesEls = []; // per-page array of elements
+  let currentPage = 0;
+  let activeTool = null;
+  let selectedEl = null;
+  let scale = 1; // pt -> css px for current render
+  const COLORS = ['#111827', '#2563eb', '#dc2626', '#16a34a', '#d97706', '#ffffff'];
+
+  function show(id, on){ document.getElementById(id).classList.toggle('hidden', !on); }
+  function uid(){ return U.uid(); }
+
+  U.setupDropzone(dropzone, {
+    accept: 'application/pdf,.pdf', multiple: false,
+    onFiles: async function(files){
+      if (!files[0] || !/\.pdf$/i.test(files[0].name)) { U.toast('Selecione um arquivo PDF.', 'error'); return; }
+      srcName = files[0].name;
+      srcBytes = new Uint8Array(await U.readAsArrayBuffer(files[0]));
+      show('dzWrap', false); show('editorWrap', true);
+      const thumbs = await U.renderPdfThumbnails(srcBytes, { scale: 0.26 });
+      pdfPages = thumbs;
+      pagesEls = thumbs.map(function(){ return []; });
+      renderThumbStrip();
+      await openPage(0);
+    }
+  });
+  document.getElementById('changeFileBtn').addEventListener('click', function(){ show('editorWrap', false); show('dzWrap', true); });
+
+  function renderThumbStrip(){
+    const strip = document.getElementById('thumbStrip');
+    strip.innerHTML = '';
+    pdfPages.forEach(function(t, i){
+      const d = document.createElement('div');
+      d.className = 'page-thumb' + (i === currentPage ? ' current' : '');
+      const img = document.createElement('canvas');
+      img.width = t.canvas.width; img.height = t.canvas.height;
+      img.getContext('2d').drawImage(t.canvas, 0, 0);
+      d.appendChild(img);
+      const num = document.createElement('span'); num.className = 'pt-num'; num.textContent = i + 1;
+      d.appendChild(num);
+      d.addEventListener('click', function(){ openPage(i); });
+      strip.appendChild(d);
+    });
+  }
+
+  async function openPage(i){
+    currentPage = i;
+    renderThumbStrip();
+    const pdfjsLib = await U.loadPdfJs();
+    const pdf = await pdfjsLib.getDocument({ data: srcBytes.slice(0) }).promise;
+    const page = await pdf.getPage(i + 1);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const targetWidthPx = Math.min(720, canvasWrap.parentElement.clientWidth || 720);
+    scale = targetWidthPx / baseViewport.width;
+    const viewport = page.getViewport({ scale: scale });
+    canvasWrap.innerHTML = '';
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width; canvas.height = viewport.height;
+    canvasWrap.style.width = viewport.width + 'px';
+    canvasWrap.style.height = viewport.height + 'px';
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+    canvasWrap.appendChild(canvas);
+    canvasWrap.dataset.pageW = baseViewport.width;
+    canvasWrap.dataset.pageH = baseViewport.height;
+    selectedEl = null;
+    renderElements();
+    wireCanvasInteractions();
+  }
+
+  function ptToCss(x, y, w, h){
+    const pageH = parseFloat(canvasWrap.dataset.pageH);
+    return { left: x * scale, top: (pageH - y - h) * scale, width: w * scale, height: h * scale };
+  }
+  function cssToPt(leftPx, topPx, wPx, hPx){
+    const pageH = parseFloat(canvasWrap.dataset.pageH);
+    const w = wPx / scale, h = hPx / scale;
+    const x = leftPx / scale, y = pageH - (topPx / scale) - h;
+    return { x, y, w, h };
+  }
+
+  function renderElements(){
+    canvasWrap.querySelectorAll('.editor-el').forEach(function(e){ e.remove(); });
+    pagesEls[currentPage].forEach(function(el){ mountElement(el); });
+  }
+
+  function mountElement(el){
+    const d = document.createElement('div');
+    d.className = 'editor-el'; d.dataset.type = el.type; d.dataset.id = el.id;
+    const pos = ptToCss(el.x, el.y, el.w, el.h);
+    Object.assign(d.style, { left: pos.left + 'px', top: pos.top + 'px', width: pos.width + 'px', height: pos.height + 'px' });
+    if (el.type === 'text' || el.type === 'stamp') {
+      d.style.color = el.color; d.style.fontSize = (el.size * scale) + 'px'; d.style.fontWeight = el.bold ? '700' : '400';
+      if (el.type === 'stamp') { d.style.border = '3px solid ' + el.color; d.style.borderRadius = '8px'; d.style.padding = '4px 10px'; d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.style.textAlign = 'center'; d.style.transform = 'rotate(-8deg)'; }
+      d.textContent = el.text;
+    } else if (el.type === 'image' || el.type === 'qr' || el.type === 'sign') {
+      const img = document.createElement('img'); img.src = el.src; img.style.width = '100%'; img.style.height = '100%'; img.style.pointerEvents = 'none';
+      if (el.opacity !== undefined) img.style.opacity = el.opacity;
+      d.appendChild(img);
+    } else if (el.type === 'rect') {
+      d.style.border = (el.strokeW||2) + 'px solid ' + el.color; d.style.background = el.fill ? el.color + '22' : 'transparent';
+    } else if (el.type === 'ellipse') {
+      d.style.border = (el.strokeW||2) + 'px solid ' + el.color; d.style.borderRadius = '50%'; d.style.background = el.fill ? el.color + '22' : 'transparent';
+    } else if (el.type === 'line') {
+      d.style.borderTop = (el.strokeW||2) + 'px solid ' + el.color; d.style.height = '0';
+    } else if (el.type === 'highlight') {
+      d.style.background = el.color;
+    }
+    const handle = document.createElement('div'); handle.className = 'el-resize';
+    if (el.type !== 'text' && el.type !== 'line') d.appendChild(handle);
+    canvasWrap.appendChild(d);
+
+    d.addEventListener('mousedown', function(e){
+      if (e.target === handle) return;
+      e.preventDefault(); selectEl(el);
+      const startX = e.clientX, startY = e.clientY, origLeft = parseFloat(d.style.left), origTop = parseFloat(d.style.top);
+      function onMove(ev){
+        d.style.left = (origLeft + ev.clientX - startX) + 'px';
+        d.style.top = (origTop + ev.clientY - startY) + 'px';
+      }
+      function onUp(){
+        document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp);
+        const p = cssToPt(parseFloat(d.style.left), parseFloat(d.style.top), parseFloat(d.style.width), parseFloat(d.style.height));
+        el.x = p.x; el.y = p.y;
+      }
+      document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onUp);
+    });
+    handle.addEventListener('mousedown', function(e){
+      e.preventDefault(); e.stopPropagation(); selectEl(el);
+      const startX = e.clientX, startY = e.clientY, origW = parseFloat(d.style.width), origH = parseFloat(d.style.height);
+      function onMove(ev){
+        d.style.width = Math.max(14, origW + ev.clientX - startX) + 'px';
+        d.style.height = Math.max(10, origH + ev.clientY - startY) + 'px';
+      }
+      function onUp(){
+        document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp);
+        const p = cssToPt(parseFloat(d.style.left), parseFloat(d.style.top), parseFloat(d.style.width), parseFloat(d.style.height));
+        el.w = p.w; el.h = p.h; el.y = p.y;
+      }
+      document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onUp);
+    });
+  }
+
+  function selectEl(el){
+    selectedEl = el;
+    canvasWrap.querySelectorAll('.editor-el').forEach(function(d){ d.classList.toggle('selected', d.dataset.id === el.id); });
+    renderProps();
+  }
+
+  function renderProps(){
+    if (!selectedEl) { propsPanel.innerHTML = '<div class="props-empty">Selecione um elemento na página<br>para editar suas propriedades,<br>ou escolha uma ferramenta acima.</div>'; return; }
+    const el = selectedEl;
+    let html = '<div class="panel-title-row"><h2 style="margin:0;">Propriedades</h2><button class="btn btn-icon btn-ghost" id="delElBtn">' + window.mrpdfIcon('trash') + '</button></div>';
+    if (el.type === 'text' || el.type === 'stamp') {
+      html += '<div class="field"><label>Texto</label><textarea id="pText">' + U.escapeHtml(el.text) + '</textarea></div>';
+      html += '<div class="field"><label>Tamanho da fonte</label><input type="number" id="pSize" value="' + el.size + '" min="6" max="200"></div>';
+      html += '<div class="field"><label><input type="checkbox" id="pBold" ' + (el.bold ? 'checked' : '') + '> Negrito</label></div>';
+      html += colorField(el);
+    } else if (el.type === 'rect' || el.type === 'ellipse') {
+      html += colorField(el);
+      html += '<div class="field"><label><input type="checkbox" id="pFill" ' + (el.fill ? 'checked' : '') + '> Preencher</label></div>';
+      html += '<div class="field"><label>Espessura da borda</label><input type="number" id="pStroke" value="' + (el.strokeW||2) + '" min="1" max="20"></div>';
+    } else if (el.type === 'line') {
+      html += colorField(el);
+      html += '<div class="field"><label>Espessura</label><input type="number" id="pStroke" value="' + (el.strokeW||2) + '" min="1" max="20"></div>';
+    } else if (el.type === 'highlight') {
+      html += '<div class="field"><label>Opacidade</label><div class="slider-row"><input type="range" id="pOpac" min="10" max="90" value="' + Math.round((el.opacityVal||0.45)*100) + '"></div></div>';
+    } else if (el.type === 'image' || el.type === 'sign') {
+      html += '<div class="field"><label>Opacidade</label><div class="slider-row"><input type="range" id="pImgOpac" min="10" max="100" value="' + Math.round((el.opacity!==undefined?el.opacity:1)*100) + '"></div></div>';
+    }
+    html += '<button class="btn btn-sm btn-secondary btn-block" id="applyAllBtn" style="margin-top:10px;">Aplicar este elemento em todas as páginas</button>';
+    propsPanel.innerHTML = html;
+
+    const byId = (id) => document.getElementById(id);
+    if (byId('pText')) byId('pText').addEventListener('input', function(e){ el.text = e.target.value; refreshElDom(el); });
+    if (byId('pSize')) byId('pSize').addEventListener('input', function(e){ el.size = parseFloat(e.target.value)||12; refreshElDom(el); });
+    if (byId('pBold')) byId('pBold').addEventListener('change', function(e){ el.bold = e.target.checked; refreshElDom(el); });
+    if (byId('pFill')) byId('pFill').addEventListener('change', function(e){ el.fill = e.target.checked; refreshElDom(el); });
+    if (byId('pStroke')) byId('pStroke').addEventListener('input', function(e){ el.strokeW = parseFloat(e.target.value)||2; refreshElDom(el); });
+    if (byId('pOpac')) byId('pOpac').addEventListener('input', function(e){ el.opacityVal = e.target.value/100; el.color = hexToRgba(el.baseColor||'#ffeb3b', el.opacityVal); refreshElDom(el); });
+    if (byId('pImgOpac')) byId('pImgOpac').addEventListener('input', function(e){ el.opacity = e.target.value/100; refreshElDom(el); });
+    propsPanel.querySelectorAll('.color-dot').forEach(function(dot){
+      dot.addEventListener('click', function(){ el.color = dot.dataset.c; el.baseColor = dot.dataset.c; renderProps(); refreshElDom(el); });
+    });
+    byId('delElBtn').addEventListener('click', function(){
+      pagesEls[currentPage] = pagesEls[currentPage].filter(function(x){ return x.id !== el.id; });
+      selectedEl = null; renderElements(); renderProps();
+    });
+    byId('applyAllBtn').addEventListener('click', function(){
+      for (let i = 0; i < pagesEls.length; i++) {
+        if (i === currentPage) continue;
+        pagesEls[i].push(Object.assign({}, el, { id: uid() }));
+      }
+      U.toast('Elemento aplicado em todas as páginas.');
+    });
+  }
+  function colorField(el){
+    return '<div class="field"><label>Cor</label><div class="color-row">' + COLORS.map(function(c){
+      return '<span class="color-dot' + (el.color === c ? ' active' : '') + '" style="background:' + c + (c === '#ffffff' ? ';box-shadow:inset 0 0 0 1px #ccc' : '') + '" data-c="' + c + '"></span>';
+    }).join('') + '</div></div>';
+  }
+  function hexToRgba(hex, a){
+    const n = parseInt(hex.replace('#',''),16); return 'rgba(' + [(n>>16)&255,(n>>8)&255,n&255].join(',') + ',' + a + ')';
+  }
+  function refreshElDom(el){ renderElements(); canvasWrap.querySelectorAll('.editor-el').forEach(function(d){ d.classList.toggle('selected', d.dataset.id === el.id); }); }
+
+  document.getElementById('toolbar').addEventListener('click', function(e){
+    const btn = e.target.closest('[data-tool]'); if (!btn) return;
+    document.querySelectorAll('[data-tool]').forEach(function(b){ b.classList.remove('active'); });
+    btn.classList.add('active'); activeTool = btn.dataset.tool;
+    toolHint.textContent = {
+      text: 'Clique na página para inserir um texto.',
+      image: 'Escolha uma imagem; ela será inserida no centro da página.',
+      sign: 'Desenhe sua assinatura; ela será inserida no centro da página.',
+      rect: 'Clique e arraste na página para desenhar um retângulo.',
+      ellipse: 'Clique e arraste na página para desenhar uma elipse.',
+      line: 'Clique e arraste na página para desenhar uma linha.',
+      highlight: 'Clique e arraste na página para destacar uma área.',
+      stamp: 'Escolha um carimbo; ele será inserido no centro da página.',
+      qr: 'Informe o conteúdo do QR Code a inserir.',
+    }[activeTool] || '';
+    if (activeTool === 'image') return pickImage();
+    if (activeTool === 'sign') return openSignModal();
+    if (activeTool === 'stamp') return pickStamp();
+    if (activeTool === 'qr') return pickQr();
+  });
+
+  function wireCanvasInteractions(){
+    canvasWrap.onmousedown = function(e){
+      if (!activeTool || e.target !== canvasWrap.firstElementChild) return;
+      if (['image','sign','stamp','qr'].includes(activeTool)) return;
+      const rect = canvasWrap.getBoundingClientRect();
+      const startX = e.clientX - rect.left, startY = e.clientY - rect.top;
+      if (activeTool === 'text') { addTextAt(startX, startY); return; }
+      const ghost = document.createElement('div');
+      ghost.style.position = 'absolute'; ghost.style.border = '1.5px dashed #2563eb'; ghost.style.left = startX + 'px'; ghost.style.top = startY + 'px';
+      canvasWrap.appendChild(ghost);
+      function onMove(ev){
+        const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+        ghost.style.left = Math.min(x, startX) + 'px'; ghost.style.top = Math.min(y, startY) + 'px';
+        ghost.style.width = Math.abs(x - startX) + 'px'; ghost.style.height = Math.abs(y - startY) + 'px';
+      }
+      function onUp(ev){
+        document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp);
+        const w = parseFloat(ghost.style.width)||40, h = parseFloat(ghost.style.height)||40;
+        ghost.remove();
+        const p = cssToPt(parseFloat(ghost.style.left), parseFloat(ghost.style.top), Math.max(w,20), Math.max(h,20));
+        addShape(activeTool, p);
+      }
+      document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onUp);
+    };
+  }
+
+  function addEl(el){ pagesEls[currentPage].push(el); renderElements(); selectEl(el); }
+  function addTextAt(cssX, cssY){
+    const p = cssToPt(cssX, cssY, 160, 24);
+    addEl({ id: uid(), type: 'text', x: p.x, y: p.y, w: 160, h: 24, text: 'Texto', size: 16, color: '#111827', bold: false });
+  }
+  function addShape(type, p){
+    const el = { id: uid(), type: type, x: p.x, y: p.y, w: p.w, h: p.h, color: '#2563eb', strokeW: 2, fill: false };
+    if (type === 'highlight') { el.color = 'rgba(255,235,59,.45)'; el.baseColor = '#ffeb3b'; el.opacityVal = 0.45; }
+    addEl(el);
+  }
+  function centerBox(w, h){
+    const pageW = parseFloat(canvasWrap.dataset.pageW), pageH = parseFloat(canvasWrap.dataset.pageH);
+    return { x: (pageW - w) / 2, y: (pageH - h) / 2, w: w, h: h };
+  }
+  function pickImage(){
+    const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/png,image/jpeg';
+    input.onchange = async function(){
+      if (!input.files[0]) return;
+      const url = await U.readAsDataURL(input.files[0]);
+      const img = new Image(); img.onload = function(){
+        const ratio = img.naturalWidth / img.naturalHeight;
+        const w = 160, h = w / ratio;
+        const box = centerBox(w, h);
+        addEl({ id: uid(), type: 'image', x: box.x, y: box.y, w: w, h: h, src: url });
+      };
+      img.src = url;
+    };
+    input.click();
+  }
+  function pickStamp(){
+    const presets = ['APROVADO', 'CONFIDENCIAL', 'RASCUNHO', 'URGENTE', 'COPIA'];
+    const text = prompt('Texto do carimbo:', presets[0]);
+    if (!text) return;
+    const box = centerBox(180, 50);
+    addEl({ id: uid(), type: 'stamp', x: box.x, y: box.y, w: 180, h: 50, text: text.toUpperCase(), size: 20, color: '#dc2626', bold: true });
+  }
+  function pickQr(){
+    const content = prompt('Conteúdo do QR Code (link ou texto):', 'https://');
+    if (!content) return;
+    const c = document.createElement('canvas');
+    QRCode.toCanvas(c, content, { width: 240, margin: 1 }, function(err){
+      if (err) { U.toast('Erro ao gerar QR Code.', 'error'); return; }
+      const box = centerBox(100, 100);
+      addEl({ id: uid(), type: 'qr', x: box.x, y: box.y, w: 100, h: 100, src: c.toDataURL() });
+    });
+  }
+  function openSignModal(){
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:200;';
+    wrap.innerHTML = '<div class="panel" style="width:min(460px,92vw);background:var(--bg-elevated);">' +
+      '<h2>Desenhe sua assinatura</h2>' +
+      '<div class="sig-pad-wrap"><canvas id="sigCanvas" width="400" height="160"></canvas></div>' +
+      '<div class="flex gap-8" style="margin-top:14px;justify-content:flex-end;">' +
+      '<button class="btn btn-secondary" id="sigClear">Limpar</button>' +
+      '<button class="btn btn-secondary" id="sigCancel">Cancelar</button>' +
+      '<button class="btn btn-primary" id="sigOk">Inserir</button></div></div>';
+    document.body.appendChild(wrap);
+    const canvas = wrap.querySelector('#sigCanvas'); const ctx = canvas.getContext('2d');
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.strokeStyle = '#111827';
+    let drawing = false, last = null;
+    function pos(e){ const r = canvas.getBoundingClientRect(); const t = e.touches ? e.touches[0] : e; return { x: (t.clientX - r.left) * (canvas.width / r.width), y: (t.clientY - r.top) * (canvas.height / r.height) }; }
+    function start(e){ drawing = true; last = pos(e); }
+    function move(e){ if (!drawing) return; e.preventDefault(); const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; }
+    function end(){ drawing = false; }
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); window.addEventListener('mouseup', end);
+    canvas.addEventListener('touchstart', start); canvas.addEventListener('touchmove', move); canvas.addEventListener('touchend', end);
+    wrap.querySelector('#sigClear').onclick = function(){ ctx.clearRect(0,0,canvas.width,canvas.height); };
+    wrap.querySelector('#sigCancel').onclick = function(){ wrap.remove(); };
+    wrap.querySelector('#sigOk').onclick = function(){
+      const url = canvas.toDataURL('image/png');
+      const box = centerBox(180, 72);
+      addEl({ id: uid(), type: 'sign', x: box.x, y: box.y, w: 180, h: 72, src: url });
+      wrap.remove();
+    };
+  }
+
+  document.getElementById('saveBtn').addEventListener('click', async function(){
+    const progressWrap = document.getElementById('progressWrap'); progressWrap.classList.remove('hidden');
+    U.setProgress(progressWrap, 10, 'Preparando…');
+    try {
+      const doc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+      const fontR = await doc.embedFont(StandardFonts.Helvetica);
+      const fontB = await doc.embedFont(StandardFonts.HelveticaBold);
+      const pages = doc.getPages();
+      for (let i = 0; i < pagesEls.length; i++) {
+        const page = pages[i]; if (!page) continue;
+        for (const el of pagesEls[i]) {
+          if (el.type === 'text' || el.type === 'stamp') {
+            page.drawText(el.text, { x: el.x, y: el.y, size: el.size, font: el.bold ? fontB : fontR, color: hexToRgbLib(el.color), rotate: el.type === 'stamp' ? degrees(-8) : undefined });
+            if (el.type === 'stamp') page.drawRectangle({ x: el.x - 8, y: el.y - 10, width: el.w, height: el.h, borderColor: hexToRgbLib(el.color), borderWidth: 3, rotate: degrees(-8) });
+          } else if (el.type === 'image' || el.type === 'qr' || el.type === 'sign') {
+            const bytes = dataUrlToBytes(el.src);
+            const img = el.src.includes('image/png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+            page.drawImage(img, { x: el.x, y: el.y, width: el.w, height: el.h, opacity: el.opacity !== undefined ? el.opacity : 1 });
+          } else if (el.type === 'rect') {
+            page.drawRectangle({ x: el.x, y: el.y, width: el.w, height: el.h, borderColor: hexToRgbLib(el.color), borderWidth: el.strokeW||2, color: el.fill ? hexToRgbLib(el.color) : undefined, opacity: el.fill ? 0.18 : 1, borderOpacity: 1 });
+          } else if (el.type === 'ellipse') {
+            page.drawEllipse({ x: el.x + el.w/2, y: el.y + el.h/2, xScale: el.w/2, yScale: el.h/2, borderColor: hexToRgbLib(el.color), borderWidth: el.strokeW||2, color: el.fill ? hexToRgbLib(el.color) : undefined, opacity: el.fill ? 0.18 : 1 });
+          } else if (el.type === 'line') {
+            page.drawLine({ start: { x: el.x, y: el.y + el.h }, end: { x: el.x + el.w, y: el.y }, thickness: el.strokeW||2, color: hexToRgbLib(el.color) });
+          } else if (el.type === 'highlight') {
+            page.drawRectangle({ x: el.x, y: el.y, width: el.w, height: el.h, color: hexToRgbLib(el.baseColor||'#ffeb3b'), opacity: el.opacityVal !== undefined ? el.opacityVal : 0.45 });
+          }
+        }
+        U.setProgress(progressWrap, 10 + ((i+1)/pagesEls.length)*80, 'Aplicando na página ' + (i+1) + '…');
+      }
+      const bytes = await doc.save();
+      U.setProgress(progressWrap, 100);
+      U.downloadBytes(bytes, U.baseName(srcName) + '-editado.pdf', 'application/pdf');
+      U.toast('PDF salvo com sucesso!');
+    } catch (e) { console.error(e); U.toast('Erro ao salvar: ' + e.message, 'error'); }
+    setTimeout(function(){ progressWrap.classList.add('hidden'); }, 400);
+  });
+
+  function hexToRgbLib(c){
+    if (c.startsWith('rgba')) { const m = c.match(/[\d.]+/g); return rgb(m[0]/255, m[1]/255, m[2]/255); }
+    const n = parseInt(c.replace('#',''),16);
+    return rgb(((n>>16)&255)/255, ((n>>8)&255)/255, (n&255)/255);
+  }
+  function dataUrlToBytes(dataUrl){
+    const base64 = dataUrl.split(',')[1];
+    const bin = atob(base64); const bytes = new Uint8Array(bin.length);
+    for (let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+</script>
+</body>
+</html>
