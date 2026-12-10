@@ -13,8 +13,10 @@
 <style>
   .crop-wrap{ position:relative; margin:0 auto; max-width:560px; background:#111; border-radius:12px; overflow:hidden; }
   .crop-wrap img, .crop-wrap video{ display:block; width:100%; }
-  .crop-rect{ position:absolute; border:2px solid #fff; box-shadow:0 0 0 2000px rgba(0,0,0,.45); cursor:move; }
-  .crop-rect .ch{ position:absolute; width:16px; height:16px; background:#fff; border:2px solid var(--accent); border-radius:50%; }
+  .crop-wrap{ touch-action:none; }
+  .crop-rect{ position:absolute; border:2px solid #fff; box-shadow:0 0 0 2000px rgba(0,0,0,.45); cursor:move; touch-action:none; }
+  .crop-rect .ch{ position:absolute; width:16px; height:16px; background:#fff; border:2px solid var(--accent); border-radius:50%; touch-action:none; }
+  .crop-rect .ch::before{ content:''; position:absolute; inset:-14px; }
   .crop-rect .ch.nw{ top:-9px; left:-9px; cursor:nwse-resize; } .crop-rect .ch.ne{ top:-9px; right:-9px; cursor:nesw-resize; }
   .crop-rect .ch.sw{ bottom:-9px; left:-9px; cursor:nesw-resize; } .crop-rect .ch.se{ bottom:-9px; right:-9px; cursor:nwse-resize; }
   .filter-row{ display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; justify-content:center; }
@@ -149,27 +151,38 @@
   (function wireCropRect(){
     const rect = document.getElementById('cropRect');
     const wrap = document.getElementById('cropWrap');
-    rect.addEventListener('mousedown', function(e){
+    rect.addEventListener('pointerdown', function(e){
       if (e.target.classList.contains('ch')) return;
       e.preventDefault();
+      rect.setPointerCapture(e.pointerId);
       const sx = e.clientX, sy = e.clientY, ol = parseFloat(rect.style.left), ot = parseFloat(rect.style.top);
       function mv(ev){
+        if (ev.pointerId !== e.pointerId) return;
         const bounds = wrap.getBoundingClientRect();
         let nl = ol + (ev.clientX - sx), nt = ot + (ev.clientY - sy);
         nl = Math.max(0, Math.min(nl, bounds.width - parseFloat(rect.style.width)));
         nt = Math.max(0, Math.min(nt, bounds.height - parseFloat(rect.style.height)));
         rect.style.left = nl+'px'; rect.style.top = nt+'px';
       }
-      function up(){ document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); }
-      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+      function up(ev){
+        if (ev.pointerId !== e.pointerId) return;
+        rect.removeEventListener('pointermove', mv);
+        rect.removeEventListener('pointerup', up);
+        rect.removeEventListener('pointercancel', up);
+      }
+      rect.addEventListener('pointermove', mv);
+      rect.addEventListener('pointerup', up);
+      rect.addEventListener('pointercancel', up);
     });
     rect.querySelectorAll('.ch').forEach(function(handle){
-      handle.addEventListener('mousedown', function(e){
+      handle.addEventListener('pointerdown', function(e){
         e.preventDefault(); e.stopPropagation();
+        handle.setPointerCapture(e.pointerId);
         const corner = handle.classList[1];
         const sx = e.clientX, sy = e.clientY;
         const ol = parseFloat(rect.style.left), ot = parseFloat(rect.style.top), ow = parseFloat(rect.style.width), oh = parseFloat(rect.style.height);
         function mv(ev){
+          if (ev.pointerId !== e.pointerId) return;
           const dx = ev.clientX - sx, dy = ev.clientY - sy;
           let l = ol, t = ot, w = ow, h = oh;
           if (corner === 'se') { w = Math.max(40, ow+dx); h = Math.max(40, oh+dy); }
@@ -178,8 +191,15 @@
           else if (corner === 'nw') { w = Math.max(40, ow-dx); h = Math.max(40, oh-dy); l = ol + (ow-w); t = ot + (oh-h); }
           rect.style.left = l+'px'; rect.style.top = t+'px'; rect.style.width = w+'px'; rect.style.height = h+'px';
         }
-        function up(){ document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); }
-        document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+        function up(ev){
+          if (ev.pointerId !== e.pointerId) return;
+          handle.removeEventListener('pointermove', mv);
+          handle.removeEventListener('pointerup', up);
+          handle.removeEventListener('pointercancel', up);
+        }
+        handle.addEventListener('pointermove', mv);
+        handle.addEventListener('pointerup', up);
+        handle.addEventListener('pointercancel', up);
       });
     });
   })();
