@@ -235,6 +235,40 @@
         if (ok) { a.dataset.betaConfirmed = '1'; a.click(); }
       });
     });
+
+    document.querySelectorAll('.faq-item').forEach((item) => {
+      const wrap = item.querySelector('.faq-a-wrap');
+      if (!wrap) return;
+      wrap.inert = !item.open;
+      item.addEventListener('toggle', () => { wrap.inert = !item.open; });
+    });
+
+    initScrollReveal();
+  }
+
+  function initScrollReveal() {
+    if (!('IntersectionObserver' in window)) return;
+    const selector = '.tool-grid > a, .feature-grid > .feature, .steps-grid > .step, .faq-item, .cta-banner, section > .container > .section-head';
+    const targets = Array.from(document.querySelectorAll(selector)).filter((el) => !el.dataset.revealed);
+    if (!targets.length) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    targets.forEach((el) => {
+      el.dataset.revealed = '1';
+      el.classList.add('reveal');
+      if (!reduced) {
+        const siblings = Array.from(el.parentElement.children).filter((c) => c.classList.contains('reveal'));
+        el.style.transitionDelay = Math.min(siblings.indexOf(el), 7) * 55 + 'ms';
+      }
+    });
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -60px 0px' });
+    targets.forEach((el) => io.observe(el));
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject);
